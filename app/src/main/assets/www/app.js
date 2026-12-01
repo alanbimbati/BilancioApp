@@ -2332,10 +2332,10 @@ function foglioRegole(f) {
     `;
 }
 
-// ---------- import (draft: the column guesses are not yet checked against a real export) ----------
+// ---------- import (BBVA checked on a real .xlsx export; the wallets are still guesses) ----------
 
 const FONTI = {
-    bbva: { nome: 'BBVA', valuta: 'EUR', conto: 'BBVA', nota: 'Export dei movimenti dall\'app o dal sito BBVA, in CSV (un .xlsx va prima salvato come CSV).' },
+    bbva: { nome: 'BBVA', valuta: 'EUR', conto: 'BBVA', nota: 'Export dei movimenti dall\'app o dal sito BBVA: va bene il file Excel così com\'è (anche se finisce in .excel), o un CSV.' },
     phoenix: { nome: 'Phoenix', valuta: 'BTC', rete: 'LN', conto: 'Phoenix', nota: 'Impostazioni → Pagamenti → Esporta in CSV.' },
     blixt: { nome: 'Blixt', valuta: 'BTC', rete: 'LN', conto: 'Blixt', nota: 'Export delle transazioni di Blixt Wallet in CSV.' },
     csv: { nome: 'Altro CSV', valuta: null, conto: '', nota: 'Qualsiasi CSV con una colonna di data e una di importo.' },
@@ -2356,16 +2356,86 @@ function dataDa(s) {
     m = t.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})/);
     if (m) return `${m[3].length === 2 ? `20${m[3]}` : m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
     if (/^\d{9,13}$/.test(t)) return giorno(new Date(Number(t) * (t.length > 11 ? 1 : 1000)));
+    // Excel stores a date cell as days since 1899-12-30.
+    if (/^\d{5}(\.\d+)?$/.test(t)) return giorno(new Date(Date.UTC(1899, 11, 30) + Math.floor(Number(t)) * 864e5 + 432e5));
     return null;
 }
 
-// Finds the header row and the columns by name, so one reader covers the bank and the wallets.
-function analizzaImport(testo, valuta) {
+function righeTesto(testo) {
     const pulito = (testo || '').replace(/^﻿/, '');
     const prima = pulito.split(/\r?\n/).find(l => l.trim()) || '';
     const sep = [';', '\t', ','].sort((a, b) => prima.split(b).length - prima.split(a).length)[0];
-    const righe = righeCSV(pulito, sep);
-    const iTesta = righe.findIndex(r => r.some(h => /^(data|date|fecha|timestamp|time|created)/i.test(h.trim())));
+    return righeCSV(pulito, sep);
+}
+
+async function inflateRaw(dati) {
+    const flusso = new Blob([dati]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+    return new Uint8Array(await new Response(flusso).arrayBuffer());
+}
+
+async function fileZip(buf) {
+    const v = new DataView(buf);
+    let fine = buf.byteLength - 22;
+    while (fine >= 0 && v.getUint32(fine, true) !== 0x06054b50) fine--;
+    if (fine < 0) throw new Error('Il file Excel sembra rovinato');
+    const file = new Map();
+    let o = v.getUint32(fine + 16, true);
+    for (let n = v.getUint16(fine + 10, true); n > 0; n--) {
+        const metodo = v.getUint16(o + 10, true), size = v.getUint32(o + 20, true);
+        const lNome = v.getUint16(o + 28, true), lExtra = v.getUint16(o + 30, true), lNota = v.getUint16(o + 32, true);
+        const locale = v.getUint32(o + 42, true);
+        const nome = new TextDecoder().decode(new Uint8Array(buf, o + 46, lNome));
+        const inizio = locale + 30 + v.getUint16(locale + 26, true) + v.getUint16(locale + 28, true);
+        file.set(nome, { metodo, dati: new Uint8Array(buf, inizio, size) });
+        o += 46 + lNome + lExtra + lNota;
+    }
+    return async nome => {
+        const f = file.get(nome);
+        if (!f) return null;
+        return new TextDecoder().decode(f.metodo === 8 ? await inflateRaw(f.dati) : f.dati);
+    };
+}
+
+function testoXml(x) {
+    return x.replace(/<[^>]+>/g, '').replace(/&(lt|gt|quot|apos|amp|#x?[\da-f]+);/gi, (_, e) =>
+        ({ lt: '<', gt: '>', quot: '"', apos: "'", amp: '&' })[e.toLowerCase()] ?? String.fromCodePoint(e[1].toLowerCase() === 'x' ? parseInt(e.slice(2), 16) : Number(e.slice(1))));
+}
+
+// Reads the first sheet of an .xlsx into rows of text, like a CSV would give.
+async function righeXlsx(buf) {
+    const leggi = await fileZip(buf);
+    const libro = await leggi('xl/workbook.xml') || '';
+    const rels = await leggi('xl/_rels/workbook.xml.rels') || '';
+    const id = libro.match(/<sheet\b[^>]*\br:id="([^"]+)"/)?.[1];
+    const dest = id && rels.match(new RegExp(`<Relationship\\b[^>]*Id="${id}"[^>]*Target="([^"]+)"`))?.[1]
+        || rels.match(new RegExp(`<Relationship\\b[^>]*Target="([^"]+)"[^>]*Id="${id}"`))?.[1];
+    const foglio = await leggi(dest ? dest.replace(/^\/?(xl\/)?/, 'xl/') : 'xl/worksheets/sheet1.xml');
+    if (!foglio) throw new Error('Nel file Excel non trovo un foglio');
+    const comuni = [...((await leggi('xl/sharedStrings.xml')) || '').matchAll(/<si>([\s\S]*?)<\/si>/g)]
+        .map(m => testoXml(m[1].replace(/<rPh\b[\s\S]*?<\/rPh>/g, '')));
+    const righe = [];
+    for (const [, riga] of foglio.matchAll(/<row\b[^>]*>([\s\S]*?)<\/row>/g)) {
+        const r = [];
+        for (const [, attr, dentro = ''] of riga.matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
+            const ref = attr.match(/\br="([A-Z]+)\d+"/)?.[1];
+            const tipo = attr.match(/\bt="(\w+)"/)?.[1];
+            const v = dentro.match(/<v>([\s\S]*?)<\/v>/)?.[1];
+            const val = tipo === 's' ? comuni[Number(v)] ?? '' : tipo === 'inlineStr' ? testoXml(dentro) : v != null ? testoXml(v) : '';
+            const i = ref ? [...ref].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0) - 1 : r.length;
+            while (r.length < i) r.push('');
+            r[i] = val;
+        }
+        if (r.some(c => c.trim())) righe.push(r);
+    }
+    return righe;
+}
+
+// Finds the header row and the columns by name, so one reader covers the bank and the wallets.
+function analizzaImport(dati, valuta) {
+    const righe = Array.isArray(dati) ? dati.map(r => r.map(c => String(c ?? ''))) : righeTesto(dati);
+    const conData = righe.map((r, i) => [r, i]).filter(([r]) => r.some(h => /^(data|date|fecha|timestamp|time|created)/i.test(h.trim())));
+    // Bank exports start with a title block ("Data di generazione del rapporto…"), so prefer the row that also names an amount.
+    const iTesta = (conData.find(([r]) => r.some(h => /importo|importe|amount|ammontare|valore|entrat|uscit|sat|btc/i.test(h))) || conData[0] || [, -1])[1];
     if (iTesta < 0) throw new Error('Non trovo una colonna con la data (Data, Date, Fecha, timestamp…)');
     const testa = righe[iTesta];
     const corpo = righe.slice(iTesta + 1).filter(r => r.some(c => c.trim()));
@@ -2391,7 +2461,7 @@ function analizzaImport(testo, valuta) {
     else if (entrate >= 0 && usciteC >= 0) quanto = r => (numero(r[entrate]) || 0) - Math.abs(numero(r[usciteC]) || 0);
     if (!quanto) throw new Error(`Non trovo la colonna dell'importo${valuta === 'BTC' ? ' in sat o msat' : ''}`);
 
-    const lette = corpo.map(r => ({ data: dataDa(r[col.data]), q: quanto(r), descr: col.descr >= 0 ? r[col.descr].trim() : '', verso: col.verso >= 0 ? r[col.verso] : '', fiat: col.fiat >= 0 ? numero(r[col.fiat]) : NaN }));
+    const lette = corpo.map(r => ({ data: dataDa(r[col.data]), q: quanto(r), descr: col.descr >= 0 ? (r[col.descr] ?? '').replace(/\s+/g, ' ').trim() : '', verso: col.verso >= 0 ? r[col.verso] : '', fiat: col.fiat >= 0 ? numero(r[col.fiat]) : NaN }));
     const buone = lette.filter(x => x.data && Number.isFinite(x.q) && x.q !== 0);
     // Wallets often write every amount as positive and say the direction in its own column.
     if (buone.every(x => x.q > 0) && col.verso >= 0) {
@@ -2475,7 +2545,7 @@ function foglioImporta(f) {
             <input data-campo="conto" list="l-conto" value="${esc(f.conto)}" autocomplete="off">${lista('l-conto', conti)}${chips('conto', conti, f.conto, valutaConto === 'BTC')}
             ${f.conto.trim() && !esistente ? `<p class="nota">${esc(f.persona)} non ha ancora questo portafoglio: lo creo in ${valutaConto === 'BTC' ? 'bitcoin' : 'euro'}.</p>` : ''}
         </div>
-        <div class="campo"><label>File</label><input type="file" accept=".csv,text/csv,text/plain,text/comma-separated-values" data-file="import"></div>
+        <div class="campo"><label>File</label><input type="file" accept=".csv,.xlsx,.excel,text/csv,text/plain,text/comma-separated-values,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" data-file="import"></div>
         ${anteprima}
         <button class="bottone${valutaConto === 'BTC' ? ' btc' : ''}" data-az="conferma-import" ${esito?.daAggiungere.length ? '' : 'disabled'}>${esito?.daAggiungere.length ? `Importa ${esito.daAggiungere.length} movimenti` : 'Importa'}</button>
     `;
@@ -2825,10 +2895,13 @@ document.addEventListener('change', e => {
         const file = e.target.files?.[0];
         if (!file) return;
         leggiBozza();
-        const r = new FileReader();
-        r.onload = () => { S.foglio.testo = String(r.result || ''); S.foglio.nomeFile = file.name; disegnaFoglio(); };
-        r.onerror = () => avvisa('Non riesco a leggere il file');
-        r.readAsText(file);
+        file.arrayBuffer().then(async buf => {
+            // An Excel file is a zip, whatever its extension says (BBVA names it ".excel").
+            const zip = buf.byteLength > 4 && new DataView(buf).getUint32(0, true) === 0x04034b50;
+            S.foglio.testo = zip ? await righeXlsx(buf) : new TextDecoder().decode(buf);
+            S.foglio.nomeFile = file.name;
+            disegnaFoglio();
+        }).catch(err => avvisa(err?.message || 'Non riesco a leggere il file'));
         return;
     }
     const campo = e.target.dataset?.campo;
