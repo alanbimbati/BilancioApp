@@ -447,3 +447,5 @@ a.voce-menu { color: inherit; text-decoration: none; }
 .scheda.demo .chips { padding-top: 0; }
 .scheda.demo .ortix { margin-bottom: 0; }
 .benvenuto > .bottone.secondario { margin-top: 0.75rem; }
+.chips.a-capo { flex-wrap: wrap; overflow: visible; }
+.pannello h2 + .collegamento { margin: -0.4rem 0 0.8rem; }

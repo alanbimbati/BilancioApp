@@ -420,14 +420,66 @@ function creaPortafoglio(persona, nome, valuta, strato) {
 }
 
 // Keys the app does not know (written by hand or by the web app) survive the rewrite.
-function cambiaStrato(p, strato) {
+function aggiornaMeta(p, cambia) {
     let meta = {};
     try { meta = JSON.parse(A.leggi(`${p.cartella}/portafoglio.json`) || '{}'); } catch { meta = {}; }
-    delete meta.rete;
-    delete meta.custodia;
-    const errore = A.scrivi(`${p.cartella}/portafoglio.json`, JSON.stringify({ ...meta, ...metaPortafoglio(p.nome, 'BTC', strato) }, null, 2) + '\n');
+    const errore = A.scrivi(`${p.cartella}/portafoglio.json`, JSON.stringify(cambia(meta), null, 2) + '\n');
     if (errore) throw new Error(errore);
     carica();
+}
+
+function cambiaStrato(p, strato) {
+    aggiornaMeta(p, meta => {
+        delete meta.rete;
+        delete meta.custodia;
+        return { ...meta, ...metaPortafoglio(p.nome, 'BTC', strato) };
+    });
+}
+
+// The folder keeps its name: the one shown lives in portafoglio.json, and the CSVs are rewritten to match it.
+function rinominaPortafoglio(p, nome) {
+    nome = String(nome || '').trim();
+    if (!nome) throw new Error('Manca il nome');
+    if (nome === p.nome) return p;
+    const altro = trovaPortafoglio(p.persona, nome);
+    if (altro && altro.cartella !== p.cartella) throw new Error(`${p.persona} ha già un portafoglio "${altro.nome}"`);
+    aggiornaMeta(p, meta => ({ ...meta, nome }));
+    const nuovo = [...S.portafogli.values()].find(x => x.cartella === p.cartella);
+    for (const k of Object.keys(S.file).filter(k => k.startsWith(`${p.cartella}/`))) cambiaAnno(nuovo, k.slice(-8, -4), r => r);
+    if (S.conto === p.nome) S.conto = nome;
+    return nuovo;
+}
+
+function saldoDi(p) {
+    return tutti(p.tipo).filter(m => m.persona === p.persona && m.conto === p.nome).reduce((s, m) => s + (p.tipo === 'fiat' ? m.importo : m.bitcoin), 0);
+}
+
+// Two rows, one out of each portfolio, so nothing is earned or spent: giroconto keeps euro moves out of the
+// expenses, and bitcoin moves carry no euro so the average price stays the same. A fee leaves the first one too.
+function salvaTrasferimento(v) {
+    const da = S.portafogli.get(v.da), a = S.portafogli.get(v.a);
+    if (!da || !a) throw new Error('Scegli da quale portafoglio e verso quale');
+    if (da === a) throw new Error('Scegli due portafogli diversi');
+    if (da.tipo !== a.tipo) throw new Error('Si sposta solo euro con euro e bitcoin con bitcoin');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(v.data)) throw new Error('Data non valida');
+    const descr = v.descrizione.trim();
+    const riga = (p, campi) => ({ tipo: p.tipo, id: nuovoId(), data: v.data, persona: p.persona, conto: p.nome,
+        importo: 0, tipologia: '', categoria: '', euro: 0, bitcoin: 0, prezzo: null, ...campi });
+    let righe;
+    if (da.tipo === 'fiat') {
+        const n = Math.abs(numero(v.quanto));
+        if (!(n > 0)) throw new Error('Scrivi quanti euro sposti');
+        const giro = { tipologia: 'Giroconto', categoria: 'Giroconto' };
+        righe = [riga(da, { ...giro, importo: -n, descrizione: descr || `Giroconto verso ${a.nome}` }),
+            riga(a, { ...giro, importo: n, descrizione: descr || `Giroconto da ${da.nome}` })];
+    } else {
+        const q = Math.abs(satsDa(v.quanto)), fee = Math.abs(satsDa(v.commissione));
+        if (!q) throw new Error('Scrivi quanti sats arrivano');
+        righe = [riga(da, { bitcoin: -(q + fee) / 1e8, descrizione: `${descr || `verso ${a.nome}`}${fee ? ` · commissione ${fee.toLocaleString('it-IT')} sat` : ''}` }),
+            riga(a, { bitcoin: q / 1e8, descrizione: descr || `da ${da.nome}` })];
+    }
+    for (const m of righe) salvaMovimento(m);
+    return { da, a };
 }
 
 // Every save starts from what is on disk right now, so a year Syncthing just brought in is not overwritten
@@ -591,7 +643,9 @@ function chipsPersone(btcStile = false) {
 
 function filtroContoAttivo(tipo) {
     if (!S.conto || !portafogliDi(tipo).some(p => p.nome === S.conto)) return '';
-    return `<div class="chips"><button class="chip attivo${tipo === 'bitcoin' ? ' btc' : ''}" data-az="conto" data-val="">${esc(S.conto)} ✕</button></div>`;
+    const p = portafogliDi(tipo).find(x => x.nome === S.conto && (!S.persona || x.persona === S.persona));
+    return `<div class="chips"><button class="chip attivo${tipo === 'bitcoin' ? ' btc' : ''}" data-az="conto" data-val="">${esc(S.conto)} ✕</button>
+        ${p ? `<button class="chip${tipo === 'bitcoin' ? ' btc' : ''}" data-az="gestisci-conto" data-val="${esc(p.nome)}" data-persona="${esc(p.persona)}">✎ Modifica · ⇄ Trasferisci</button>` : ''}</div>`;
 }
 
 function vistaMovimenti() {
@@ -1452,13 +1506,14 @@ function elencoConti(st) {
         .filter(w => S.mostraZero || Math.abs(w.saldo) >= (w.p.tipo === 'fiat' ? 0.005 : 5e-9))
         .sort((a, b) => (a.p.tipo === b.p.tipo ? 0 : a.p.tipo === 'fiat' ? -1 : 1) || ORDINE_BTC.indexOf(b.p.strato) - ORDINE_BTC.indexOf(a.p.strato) || Math.abs(b.saldo) - Math.abs(a.saldo));
     const nascosti = S.portafogli.size - righe.length;
-    return `${righe.map(({ p, saldo }) => `<button class="riga-conto" data-az="apri-conto" data-val="${esc(p.nome)}" data-persona="${esc(p.persona)}">
+    return `${righe.map(({ p, saldo }) => `<button class="riga-conto" data-az="gestisci-conto" data-val="${esc(p.nome)}" data-persona="${esc(p.persona)}">
             <span class="setup-icona" style="color:${STRATI[p.strato].colore}">${STRATI[p.strato].icona}</span>
             <span class="testo"><b>${esc(p.nome)}</b><small>${STRATI[p.strato].nome}${tante ? ` · ${esc(p.persona)}` : ''}</small></span>
             <span class="cifra"><b class="${saldo < 0 ? 'negativo' : ''}">${p.tipo === 'fiat' ? euro(saldo) : btc(saldo)}</b>${p.tipo === 'bitcoin' && st.prezzo ? `<small>≈ ${euroTondo(Math.max(0, saldo) * st.prezzo)}</small>` : ''}</span>
         </button>`).join('') || '<p class="nota vuota">Nessun portafoglio.</p>'}
         <div class="affiancati" style="margin-top:0.6rem">
             <button class="bottone secondario" data-az="nuovo-portafoglio">+ Portafoglio</button>
+            <button class="bottone secondario" data-az="trasferisci">⇄ Trasferisci</button>
             ${nascosti > 0 || S.mostraZero ? `<button class="bottone secondario" data-az="mostra-zero">${S.mostraZero ? 'Nascondi quelli a zero' : `Mostra ${nascosti} a zero`}</button>` : ''}
         </div>`;
 }
@@ -1540,7 +1595,7 @@ const TAPPE = [
     { trova: () => q('[data-tour=confronto]'), testo: 'Due piramidi a confronto: <b>oggi</b> e <b>dove tenderebbero</b> i fondi col profilo. Lo stesso confronto compare quando cambi profilo.' },
     { trova: () => q('[data-tour=torta] .torta'), testo: 'Bitcoin contro euro, al prezzo di oggi.' },
     { trova: () => q('[data-tour=consigli]'), testo: '<b>Cosa fare</b>: gli spostamenti per tenere la piramide in equilibrio. Sono indicazioni, non consigli finanziari.' },
-    { trova: () => q('[data-tour=conti]'), testo: 'Scendendo trovi <b>conti e wallet</b>, poi i <b>bitcoin</b> e il mese. Tocca un conto per i suoi movimenti.' },
+    { trova: () => q('[data-tour=conti]'), testo: 'Scendendo trovi <b>conti e wallet</b>, poi i <b>bitcoin</b> e il mese. Tocca un conto per i suoi movimenti, per rinominarlo o per spostare fondi in un altro.' },
     { trova: () => q('.nav .fab-centro'), tondo: true, testo: '<b>+</b> aggiunge un movimento: una spesa, un’entrata o un acquisto di bitcoin.' },
     { trova: () => q('.testata [data-az=menu]'), tondo: true, testo: '☰ Dal menu: <b>bollette</b>, sincronizzazione e backup, import da banca e wallet, regole delle categorie e questo tutorial. Buon bilancio! 🎉' },
 ];
@@ -1843,7 +1898,7 @@ function disegnaFoglio() {
     const f = S.foglio;
     const el = document.getElementById('foglio');
     if (!f) { el.innerHTML = ''; return; }
-    const fogli = { aggiungi: foglioAggiungi, piano: foglioPiano, setup: foglioSetup, infosetup: foglioInfoSetup, sync: foglioSync, piramide: foglioPiramide, livello: foglioLivello, menu: foglioMenu, demo: foglioDemo, regole: foglioRegole, impostazioni: foglioImpostazioni, bitcoin: foglioBitcoin, fiat: foglioFiat, portafoglio: foglioPortafoglio, importa: foglioImporta };
+    const fogli = { aggiungi: foglioAggiungi, piano: foglioPiano, setup: foglioSetup, infosetup: foglioInfoSetup, sync: foglioSync, piramide: foglioPiramide, conto: foglioConto, trasferisci: foglioTrasferisci, menu: foglioMenu, demo: foglioDemo, regole: foglioRegole, impostazioni: foglioImpostazioni, bitcoin: foglioBitcoin, fiat: foglioFiat, portafoglio: foglioPortafoglio, importa: foglioImporta };
     const forma = f.tipo === 'menu' ? 'pannello cassetto' : f.tipo === 'regole' ? 'pannello pieno' : 'pannello';
     el.innerHTML = `<div class="velo" data-az="chiudi"></div><div class="${forma}">${f.tipo === 'menu' ? '' : '<div class="maniglia"></div>'}${fogli[f.tipo](f)}</div>`;
 }
@@ -1867,6 +1922,7 @@ function foglioFiat(f) {
     const conti = nomiPortafogli('fiat', v.persona);
     return `
         <h2>${m ? 'Modifica movimento' : 'Nuovo movimento'}<button class="icona" data-az="chiudi" aria-label="Chiudi">✕</button></h2>
+        ${m ? '' : '<button type="button" class="collegamento" data-az="trasferisci" data-tipo="fiat">⇄ È un giroconto tra due tuoi conti?</button>'}
         <div class="interruttore">
             <button type="button" class="u${v.uscita ? ' attivo' : ''}" data-az="verso" data-val="u">Spesa</button>
             <button type="button" class="e${v.uscita ? '' : ' attivo'}" data-az="verso" data-val="e">Entrata</button>
@@ -1937,6 +1993,7 @@ function foglioBitcoin(f) {
     const conti = nomiPortafogli('bitcoin', v.persona);
     return `
         <h2>${m ? 'Modifica' : 'Nuovo'} movimento bitcoin<button class="icona" data-az="chiudi" aria-label="Chiudi">✕</button></h2>
+        ${m ? '' : '<button type="button" class="collegamento" data-az="trasferisci" data-tipo="bitcoin">⇄ Sposti sats tra due tuoi wallet (es. Lightning → on-chain)?</button>'}
         <div class="interruttore">
             <button type="button" class="e${v.uscita ? '' : ' attivo'}" data-az="verso" data-val="e">${trovaPortafoglio(v.persona, v.conto)?.rete === 'LN' ? 'Ricevuti' : 'Acquisto'}</button>
             <button type="button" class="u${v.uscita ? ' attivo' : ''}" data-az="verso" data-val="u">${trovaPortafoglio(v.persona, v.conto)?.rete === 'LN' ? 'Spesi' : 'Vendita'}</button>
@@ -2004,16 +2061,17 @@ function foglioAggiungi() {
         <h2>Aggiungi<button class="icona" data-az="chiudi" aria-label="Chiudi">✕</button></h2>
         <button class="voce-menu" data-az="nuovo-tipo" data-val="fiat"><b>€</b><span>Entrata o uscita<small>Spesa, stipendio, bolletta…</small></span></button>
         <button class="voce-menu" data-az="nuovo-tipo" data-val="bitcoin"><b class="arancio">₿</b><span>Bitcoin<small>Acquisto, vendita, sats ricevuti o spesi</small></span></button>
+        <button class="voce-menu" data-az="trasferisci"><b>⇄</b><span>Trasferimento<small>Tra due conti in euro, o tra due wallet: on-chain ⇄ Lightning</small></span></button>
         <button class="voce-menu" data-az="nuovo-portafoglio"><b>▣</b><span>Portafoglio<small>Un conto in euro o un wallet</small></span></button>
     `;
 }
 
 function foglioPiano() {
     const st = statoPiramide(), k = S.strato, d = STRATI[k], dati = st.strati[k];
-    const wallet = dati.wallet.map(({ p, saldo }) => `<button class="riga-cat conto" data-az="${p.tipo === 'bitcoin' ? 'livello-wallet' : 'apri-conto'}" data-val="${esc(p.nome)}" data-persona="${esc(p.persona)}">
+    const wallet = dati.wallet.map(({ p, saldo }) => `<button class="riga-cat conto" data-az="gestisci-conto" data-val="${esc(p.nome)}" data-persona="${esc(p.persona)}">
             <div class="nome"><span>${esc(p.nome)}${persone().length > 1 ? ` <small style="color:var(--tenue)">${esc(p.persona)}</small>` : ''}${p.tipo === 'bitcoin' && !p.stratoScelto ? ' <small class="arancio">livello?</small>' : ''}</span>
             <span class="${saldo < 0 ? 'negativo' : ''}">${p.tipo === 'fiat' ? euro(saldo) : btc(saldo)}</span></div>
-            <small>${p.tipo === 'bitcoin' ? `${st.prezzo ? `≈ ${euroTondo(Math.max(0, saldo) * st.prezzo)} · ` : ''}tocca per cambiare livello` : 'tocca per i movimenti'}</small>
+            <small>${p.tipo === 'bitcoin' ? `${st.prezzo ? `≈ ${euroTondo(Math.max(0, saldo) * st.prezzo)} · ` : ''}tocca per livello, nome e trasferimenti` : 'tocca per movimenti, nome e trasferimenti'}</small>
         </button>`).join('');
     return `
         <div class="livello" style="--c:${d.colore}">
@@ -2085,16 +2143,68 @@ function foglioSync() {
     `;
 }
 
-function foglioLivello(f) {
+function foglioConto(f) {
     const p = trovaPortafoglio(f.persona, f.nome);
     if (!p) return '<p class="nota">Portafoglio non trovato.</p>';
+    const v = f.bozza || (f.bozza = { nome: p.nome });
+    const saldo = saldoDi(p);
     return `
-        <h2>${esc(p.nome)}<button class="icona" data-az="chiudi" aria-label="Chiudi">✕</button></h2>
-        <p class="nota">In quale livello della piramide sta? ${p.stratoScelto ? '' : 'Non è ancora stato indicato: per ora è contato come cold.'}</p>
+        <h2>${STRATI[p.strato].icona} ${esc(p.nome)}<button class="icona" data-az="chiudi" aria-label="Chiudi">✕</button></h2>
+        <p class="nota">${STRATI[p.strato].nome} · ${esc(p.persona)} · saldo <b>${p.tipo === 'fiat' ? euro(saldo) : btc(saldo)}</b></p>
+        <div class="affiancati">
+            <button class="bottone secondario" data-az="vedi-movimenti">Movimenti</button>
+            <button class="bottone${p.tipo === 'bitcoin' ? ' btc' : ''}" data-az="trasferisci" data-val="${esc(`${p.persona}/${p.nome}`)}" data-tipo="${p.tipo}">⇄ Trasferisci</button>
+        </div>
+        <div class="campo" style="margin-top:1rem"><label>Nome</label><input data-campo="nome" value="${esc(v.nome)}" autocomplete="off"></div>
+        <button class="bottone secondario" data-az="rinomina">Salva il nome</button>
+        ${p.tipo === 'bitcoin' ? `
+        <div class="campo" style="margin-top:1rem"><label>Livello della piramide</label>
+            <p class="nota">${p.stratoScelto ? '' : 'Non è ancora stato indicato: per ora è contato come cold. '}Lightning vuol dire che i sats ricevuti lì sono pagamenti, non acquisti.</p></div>
         ${ORDINE_BTC.slice().reverse().map(k => `<button class="voce-menu livello-scelta${p.strato === k && p.stratoScelto ? ' attivo' : ''}" data-az="metti-strato" data-val="${k}">
-            <b>${STRATI[k].icona}</b><span>${STRATI[k].nome}<small>${esc(STRATI[k].uso)} · es. ${esc(STRATI[k].esempi)}</small></span></button>`).join('')}
-        <p class="nota">Scrive il livello in <code>${esc(p.cartella)}/portafoglio.json</code>. Lightning vuol dire che i sats ricevuti lì sono pagamenti, non acquisti.</p>
-        <button class="bottone secondario" data-az="vedi-movimenti">Vedi i movimenti</button>
+            <b>${STRATI[k].icona}</b><span>${STRATI[k].nome}<small>${esc(STRATI[k].uso)} · es. ${esc(STRATI[k].esempi)}</small></span></button>`).join('')}` : ''}
+        ${f.errore ? `<p class="errore">${esc(f.errore)}</p>` : ''}
+        <p class="nota">Si salva in <code>${esc(p.cartella)}/portafoglio.json</code>; la cartella resta quella.</p>
+    `;
+}
+
+function chiaveP(p) {
+    return `${p.persona}/${p.nome}`;
+}
+
+function bozzaTrasferimento(tipo, da) {
+    const lista = portafogliDi(tipo);
+    const p = S.portafogli.get(da) || lista.find(x => !S.persona || x.persona === S.persona) || lista[0];
+    // Lightning fills up from on-chain and empties into it, so the other side is proposed from the other network.
+    const a = p && (lista.find(x => x !== p && x.persona === p.persona && (x.rete === 'LN') !== (p.rete === 'LN')) || lista.find(x => x !== p && x.persona === p.persona) || lista.find(x => x !== p));
+    return { tipo, da: p ? chiaveP(p) : '', a: a ? chiaveP(a) : '', quanto: '', commissione: '', data: oggi(), descrizione: '' };
+}
+
+function foglioTrasferisci(f) {
+    const v = f.bozza, btcSi = v.tipo === 'bitcoin';
+    const lista = portafogliDi(v.tipo).sort((x, y) => x.persona.localeCompare(y.persona) || ORDINE_BTC.indexOf(y.strato) - ORDINE_BTC.indexOf(x.strato));
+    const tante = new Set(lista.map(p => p.persona)).size > 1;
+    const scelta = (campo, escluso) => `<div class="chips a-capo">${lista.filter(p => chiaveP(p) !== escluso).map(p => `<button type="button" class="chip${btcSi ? ' btc' : ''}${v[campo] === chiaveP(p) ? ' attivo' : ''}" data-az="metti" data-campo="${campo}" data-val="${esc(chiaveP(p))}">
+        ${STRATI[p.strato].icona} ${esc(p.nome)}${tante ? ` · ${esc(p.persona)}` : ''}</button>`).join('')}</div>`;
+    const da = S.portafogli.get(v.da);
+    return `
+        <h2>Trasferimento<button class="icona" data-az="chiudi" aria-label="Chiudi">✕</button></h2>
+        <div class="interruttore">
+            <button type="button" class="e${btcSi ? '' : ' attivo'}" data-az="tipo-trasf" data-val="fiat">€ Euro</button>
+            <button type="button" class="u${btcSi ? ' attivo' : ''}" data-az="tipo-trasf" data-val="bitcoin">₿ Bitcoin</button>
+        </div>
+        ${lista.length < 2 ? `<p class="nota">Servono almeno due portafogli in ${btcSi ? 'bitcoin' : 'euro'}.</p>
+            <button class="bottone secondario" data-az="nuovo-portafoglio" data-val="${btcSi ? 'cold' : 'fiat'}">+ Portafoglio</button>` : `
+        <div class="campo"><label>Da${da ? ` <span class="facoltativo">saldo ${da.tipo === 'fiat' ? euro(saldoDi(da)) : btc(saldoDi(da))}</span>` : ''}</label>${scelta('da', '')}</div>
+        <div class="campo"><label>A <button type="button" class="collegamento" data-az="inverti-trasf">⇅ inverti</button></label>${scelta('a', v.da)}</div>
+        <div class="campo importo"><input data-campo="quanto" inputmode="${btcSi ? 'numeric' : 'decimal'}" placeholder="${btcSi ? 'sats che arrivano' : 'euro'}" value="${esc(v.quanto)}" autocomplete="off">${btcSi ? '<span class="unita">sat</span>' : ''}</div>
+        ${btcSi ? '<div class="campo"><label>Commissione <span class="facoltativo">sat, escono in più dal primo (swap, fee on-chain)</span></label><input data-campo="commissione" inputmode="numeric" placeholder="0" value="' + esc(v.commissione) + '" autocomplete="off"></div>' : ''}
+        <div class="affiancati">
+            <div class="campo"><label>Data</label><input type="date" data-campo="data" value="${esc(v.data)}"></div>
+            <div class="campo"><label>Descrizione <span class="facoltativo">facoltativa</span></label><input data-campo="descrizione" value="${esc(v.descrizione)}" placeholder="${btcSi ? 'Es. swap' : 'Es. giroconto'}" autocomplete="off"></div>
+        </div>
+        <p class="nota">${btcSi ? 'Non è un acquisto né una vendita: i sats cambiano solo portafoglio e il prezzo medio non si muove.' : 'Registrato come giroconto: non conta tra le entrate e le spese.'}</p>
+        ${f.errore ? `<p class="errore">${esc(f.errore)}</p>` : ''}
+        <button class="bottone${btcSi ? ' btc' : ''}" data-az="salva-trasf">Trasferisci</button>`}
     `;
 }
 
@@ -2419,8 +2529,8 @@ function salvaFoglio() {
             if (!conSegnoQ) throw new Error('Scrivi quanti sats: negativi se escono');
             const s = conSegnoQ < 0 ? -1 : 1, q = Math.abs(conSegnoQ);
             // Euro are worked out at the price of that day and saved, unless typed in by hand.
-            let e = Math.abs(numero(v.euro));
-            if (!(e > 0)) { const p = prezzoNoto(v.data); e = p ? Math.round(q * p * 100) / 100 : 0; }
+            let e = Math.abs(numero(v.euro)) || 0;
+            if (!e && !String(v.euro).trim()) { const p = prezzoNoto(v.data); e = p ? Math.round(q * p * 100) / 100 : 0; }
             m = {
                 tipo: 'bitcoin', id: vecchio?.id || nuovoId(), data: v.data, persona: v.persona.trim(), conto: v.conto.trim(),
                 importo: 0, tipologia: '', categoria: '', descrizione: v.descrizione.trim(),
@@ -2513,7 +2623,35 @@ const azioni = {
         avvisa('Piramide personalizzata');
         return true;
     },
-    'livello-wallet': (v, el) => { apriFoglio({ tipo: 'livello', persona: el.dataset.persona, nome: v }); return false; },
+    'gestisci-conto': (v, el) => { apriFoglio({ tipo: 'conto', persona: el.dataset.persona, nome: v }); return false; },
+    rinomina: () => {
+        leggiBozza();
+        const f = S.foglio, p = trovaPortafoglio(f.persona, f.nome);
+        try {
+            const nuovo = rinominaPortafoglio(p, f.bozza.nome);
+            f.nome = nuovo.nome; f.errore = '';
+            avvisa(`Rinominato in ${nuovo.nome}`);
+        } catch (e) { f.errore = e.message; }
+        disegna(); disegnaFoglio();
+        return false;
+    },
+    trasferisci: (v, el) => {
+        const tipo = el.dataset.tipo || S.portafogli.get(v)?.tipo || (S.tab === 'bitcoin' ? 'bitcoin' : 'fiat');
+        apriFoglio({ tipo: 'trasferisci', bozza: bozzaTrasferimento(tipo, v) });
+        return false;
+    },
+    'tipo-trasf': v => { leggiBozza(); const b = S.foglio.bozza; S.foglio.bozza = { ...bozzaTrasferimento(v), data: b.data, descrizione: b.descrizione }; S.foglio.errore = ''; disegnaFoglio(); return false; },
+    'inverti-trasf': () => { leggiBozza(); const b = S.foglio.bozza; [b.da, b.a] = [b.a, b.da]; disegnaFoglio(); return false; },
+    'salva-trasf': () => {
+        leggiBozza();
+        const f = S.foglio;
+        try {
+            const { da, a } = salvaTrasferimento(f.bozza);
+            chiudiFoglio();
+            avvisa(`Trasferito da ${da.nome} a ${a.nome}`);
+            return true;
+        } catch (e) { f.errore = e.message; disegnaFoglio(); return false; }
+    },
     'metti-strato': v => {
         const f = S.foglio, p = trovaPortafoglio(f.persona, f.nome);
         try { cambiaStrato(p, v); } catch (e) { avvisa(e.message); return false; }
@@ -2523,8 +2661,8 @@ const azioni = {
         return true;
     },
     'vedi-movimenti': () => {
-        const f = S.foglio;
-        S.conto = f.nome; S.persona = f.persona; S.tab = 'bitcoin';
+        const f = S.foglio, p = trovaPortafoglio(f.persona, f.nome);
+        S.conto = f.nome; S.persona = f.persona; S.tab = p?.tipo === 'fiat' ? 'movimenti' : 'bitcoin';
         chiudiFoglio();
         window.scrollTo(0, 0);
         return true;
@@ -2571,6 +2709,8 @@ const azioni = {
         const campo = el.dataset.campo;
         if (campo === 'io') { pref.io = v; disegnaFoglio(); return true; }
         leggiBozza();
+        // Picking as source the portfolio that was the destination swaps the two.
+        if (S.foglio.tipo === 'trasferisci' && campo === 'da' && S.foglio.bozza.a === v) S.foglio.bozza.a = S.foglio.bozza.da;
         if (S.foglio.tipo === 'importa') S.foglio[campo] = v;
         else S.foglio.bozza[campo] = v;
         if (campo === 'tipologia') S.foglio.bozza.daRegola = false;
