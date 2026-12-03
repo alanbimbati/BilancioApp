@@ -461,3 +461,15 @@ a.voce-menu { color: inherit; text-decoration: none; }
 .testa-gruppo .cifra { display: flex; flex-direction: column; align-items: flex-end; white-space: nowrap; }
 .gruppo { padding-left: 1.2rem; border-bottom: 1px solid var(--superficie-2); }
 .gruppo .riga-conto:last-child { border-bottom: none; }
+
+/* Lean home: Tutto / Bitcoin / FIAT, a clickable pie, advice on demand */
+.vista-tipo { margin: 0.2rem 0 0.75rem; }
+.chips.persone { justify-content: center; margin-bottom: 0.5rem; }
+.voci-torta button { display: grid; grid-template-columns: 0.7rem 1fr auto; column-gap: 0.4rem; align-items: center; font-size: 0.85rem; text-align: left; width: 100%; padding: 0.35rem 0.4rem; border-radius: 0.6rem; background: var(--superficie-2); }
+.torta circle[data-az] { cursor: pointer; }
+.tendina { width: 100%; display: flex; justify-content: space-between; align-items: center; padding: 0.75rem 0.9rem; border-radius: 0.8rem; background: var(--superficie); font-weight: 600; margin-bottom: 0.5rem; }
+.tendina span:last-child { color: var(--tenue); font-weight: 400; font-size: 0.85rem; }
+.tendina.aperta { border-radius: 0.8rem 0.8rem 0 0; margin-bottom: 0; }
+.tendina-corpo { background: var(--superficie); border-radius: 0 0 0.8rem 0.8rem; padding: 0 0.6rem 0.6rem; margin-bottom: 0.75rem; }
+.riga-mese { width: 100%; display: flex; justify-content: space-between; align-items: center; padding: 0.8rem 0.9rem; margin-top: 0.75rem; border-radius: 0.8rem; background: var(--superficie); font-size: 0.9rem; }
+.riga-mese span:first-child { text-transform: capitalize; color: var(--tenue); }

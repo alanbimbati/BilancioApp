@@ -644,10 +644,17 @@ function persone() {
     return perUso([...tutti('fiat'), ...tutti('bitcoin')].map(m => m.persona));
 }
 
-// The view is picked in the settings; here it is only shown, and tapping it leads there.
+// Whose funds are shown; the choice is remembered, so it doubles as the setting.
 function chipsPersone(btcStile = false) {
-    if (persone().length < 2) return '';
-    return `<div class="chips"><button class="chip attivo${btcStile ? ' btc' : ''}" data-az="impostazioni">👤 ${S.persona ? esc(S.persona) : 'Tutti'} · cambia</button></div>`;
+    const lista = persone();
+    if (lista.length < 2) return '';
+    const c = btcStile ? ' btc' : '';
+    return `<div class="chips persone">${['', ...lista].map(p => `<button class="chip${c}${S.persona === p ? ' attivo' : ''}" data-az="vista" data-val="${esc(p)}">${p ? esc(p) : 'Tutti'}</button>`).join('')}</div>`;
+}
+
+function scelteVista() {
+    return `<div class="segmenti pieni vista-tipo">${[['home', 'Tutto'], ['bitcoin', '₿ Bitcoin'], ['fiat', '€ FIAT']].map(([k, n]) =>
+        `<button class="${S.tab === k ? 'attivo' : ''}" data-az="tab" data-val="${k}">${n}</button>`).join('')}</div>`;
 }
 
 function filtroContoAttivo(tipo) {
@@ -810,9 +817,10 @@ function torta(fette, centro) {
     if (tot <= 0) return '';
     const R = 42, C = 2 * Math.PI * R;
     let fatto = 0;
+    const az = f => (f.az ? ` data-az="${f.az}" data-val="${esc(f.val || '')}"` : '');
     const archi = fette.filter(f => f.valore > 0).map(f => {
         const l = (f.valore / tot) * C;
-        const a = `<circle r="${R}" cx="50" cy="50" fill="none" stroke="${f.colore}" stroke-width="14" stroke-dasharray="${l} ${C - l}" stroke-dashoffset="${-fatto}"/>`;
+        const a = `<circle r="${R}" cx="50" cy="50" fill="none" stroke="${f.colore}" stroke-width="14" stroke-dasharray="${l} ${C - l}" stroke-dashoffset="${-fatto}"${az(f)}/>`;
         fatto += l;
         return a;
     }).join('');
@@ -820,8 +828,8 @@ function torta(fette, centro) {
         <svg viewBox="0 0 100 100"><g transform="rotate(-90 50 50)">${archi}</g>
             <text x="50" y="47" text-anchor="middle" class="t-piccolo">${esc(centro[0])}</text>
             <text x="50" y="58" text-anchor="middle" class="t-grande">${esc(centro[1])}</text></svg>
-        <div class="voci-torta">${fette.map(f => `<div><i style="background:${f.colore}"></i><span>${esc(f.nome)}</span>
-            <b>${f.valore > 0 ? Math.round((f.valore / tot) * 100) : 0}%</b><small>${f.testo}</small></div>`).join('')}</div>
+        <div class="voci-torta">${fette.map(f => `<${f.az ? 'button' : 'div'}${az(f)}><i style="background:${f.colore}"></i><span>${esc(f.nome)}${f.az ? ' ›' : ''}</span>
+            <b>${f.valore > 0 ? Math.round((f.valore / tot) * 100) : 0}%</b><small>${f.testo}</small></${f.az ? 'button' : 'div'}>`).join('')}</div>
     </div>`;
 }
 
@@ -1063,12 +1071,24 @@ function vistaBitcoin() {
             </div>
         </div>`;
 
+    const st = statoPiramide();
     return `
         <div class="totale-btc">
-            <small>Saldo totale</small>
+            <small>Bitcoin${S.persona ? ` di ${esc(S.persona)}` : ''}</small>
             <strong>${btc(detenuti)}</strong>
             <span>${valore !== null ? `≈ ${euro(valore)}` : ''}</span>
         </div>
+        ${chipsPersone(true)}
+        ${scelteVista()}
+        ${schedaSetup(st)}
+        <div class="scheda piramide" data-tour="piramide">
+            <div class="testa-grafico"><small>Piramide dei fondi</small>
+                <span class="allineamento">${st.allineamento !== null ? `<b class="${st.allineamento >= 90 ? 'positivo' : st.allineamento >= 70 ? 'arancio' : 'negativo'}">${Math.round(st.allineamento)}%</b> in equilibrio` : ''}
+                <button class="icona piccola" data-az="cfg-piramide" aria-label="Obiettivi della piramide">⚙</button></span></div>
+            ${piramide(st)}
+            <button class="link-confronto" data-az="info-setup" data-val="${st.cfg.setup}" data-tour="confronto">Oggi → dove tendere ›</button>
+        </div>
+        ${tendinaConsigli(st)}
         ${portOn.length || !portLN.length ? carta('onchain', '₿ Onchain', onchain, portOn) : ''}
         ${portLN.length ? carta('ln', '⚡ Lightning', ln, portLN) : ''}
         <div class="griglia2">
@@ -1079,7 +1099,6 @@ function vistaBitcoin() {
         </div>
         <p class="nota">${etichettaPrezzo}</p>
         ${filtroContoAttivo('bitcoin')}
-        ${chipsPersone(true)}
         <div class="segmenti pieni">
             ${[['mese', 'Mese'], ['trimestre', 'Trimestre'], ['anno', 'Anno']].map(([k, n]) => `<button class="${S.btcPeriodo === k ? 'attivo' : ''}" data-az="btc-periodo" data-val="${k}">${n}</button>`).join('')}
         </div>
@@ -1088,6 +1107,7 @@ function vistaBitcoin() {
         ${!S.persona && perPersona ? `<div class="sezione"><span>Per persona</span></div><div class="scheda">${perPersona}</div>` : ''}
         <div class="sezione"><span>Movimenti</span></div>
         ${lista || '<p class="vuoto">Nessun acquisto. Tocca + per aggiungerne uno.</p>'}
+        ${acquistaP2P()}
     `;
 }
 
@@ -1514,16 +1534,16 @@ function tortaPatrimonio(st) {
     const { prezzo, btcTot } = st, eur = st.strati.fiat.valore;
     if (!prezzo) return btcTot ? '<button class="bottone secondario" data-az="prezzo" style="margin-bottom:0.75rem">Scarica il prezzo BTC per il grafico euro/bitcoin</button>' : '';
     const fette = [
-        { nome: 'Euro', valore: eur, colore: 'var(--fiat)', testo: euroTondo(eur) },
-        { nome: 'Bitcoin', valore: btcTot * prezzo, colore: 'var(--btc)', testo: `${euroTondo(btcTot * prezzo)} · ${btc(btcTot)}` },
+        { nome: 'FIAT', valore: eur, colore: 'var(--fiat)', testo: euroTondo(eur), az: 'tab', val: 'fiat' },
+        { nome: 'Bitcoin', valore: btcTot * prezzo, colore: 'var(--btc)', testo: `${euroTondo(btcTot * prezzo)} · ${btc(btcTot)}`, az: 'tab', val: 'bitcoin' },
     ];
     return torta(fette, ['Bitcoin', fmtPct(eur + btcTot * prezzo > 0 ? (btcTot * prezzo * 100) / (eur + btcTot * prezzo) : 0)]);
 }
 
 // Person, then euro and bitcoin, then the wallets: each group shows its total and opens on a tap.
 // Emptied wallets stay hidden as they would only clutter it.
-function elencoConti(st) {
-    const tutte = Object.values(st.strati).flatMap(s => s.wallet);
+function elencoConti(st, solo = '') {
+    const tutte = Object.values(st.strati).flatMap(s => s.wallet).filter(w => !solo || w.p.tipo === solo);
     const visibile = w => S.mostraZero || Math.abs(w.saldo) >= (w.p.tipo === 'fiat' ? 0.005 : 5e-9);
     const nascosti = tutte.filter(w => !visibile(w)).length;
     const chi = [...new Set(tutte.map(w => w.p.persona))].sort((a, b) => (b === pref.io) - (a === pref.io) || a.localeCompare(b));
@@ -1533,7 +1553,7 @@ function elencoConti(st) {
             <span class="cifra"><b class="${saldo < 0 ? 'negativo' : ''}">${p.tipo === 'fiat' ? euro(saldo) : btc(saldo)}</b>${p.tipo === 'bitcoin' && st.prezzo ? `<small>≈ ${euroTondo(Math.max(0, saldo) * st.prezzo)}</small>` : ''}</span>
         </button>`;
     const gruppo = (chiave, icona, titolo, wallet, cifra, sotto) => {
-        const aperto = S.aperti.has(chiave), visti = wallet.filter(visibile);
+        const aperto = !!solo || S.aperti.has(chiave), visti = wallet.filter(visibile);
         return `<button class="testa-gruppo${aperto ? ' aperto' : ''}" data-az="gruppo" data-val="${esc(chiave)}">
                 <span class="freccia">${aperto ? '▾' : '▸'}</span><span class="testo"><b>${icona} ${titolo}</b><small>${visti.length} ${visti.length === 1 ? 'portafoglio' : 'portafogli'}</small></span>
                 <span class="cifra"><b>${cifra}</b>${sotto ? `<small>${sotto}</small>` : ''}</span></button>
@@ -1562,13 +1582,20 @@ function elencoConti(st) {
         </div>`;
 }
 
+// Advice only when asked: closed, it says how many there are.
+function tendinaConsigli(st) {
+    const c = consigliPiramide(st), aperto = S.consigliAperti;
+    return `<button class="tendina${aperto ? ' aperta' : ''}" data-az="consigli" data-tour="consigli"><span>💡 Cosa fare</span>
+            <span>${c.length ? `${c.length} ${c.length === 1 ? 'consiglio' : 'consigli'}` : '✓ in equilibrio'} ${aperto ? '▾' : '▸'}</span></button>
+        ${aperto ? `<div class="tendina-corpo">${c.map(x => `<button class="consiglio" data-az="${x.az}" data-val="${esc(x.val)}"><b>${x.icona}</b><span>${x.testo}</span></button>`).join('')
+            || '<p class="nota equilibrio">✓ La piramide rispetta gli obiettivi del profilo. Niente da spostare.</p>'}
+            <p class="nota piccola">${NON_CONSIGLIO}</p>${approfondisci('piramide', 'profili')}</div>` : ''}`;
+}
+
 function vistaHome() {
     const st = statoPiramide();
     const { strati: s, btcTot, prezzo } = st;
     const fiat = s.fiat.valore;
-    const consigli = consigliPiramide(st);
-    const b = btcTot > 0 ? calcoliBitcoin() : null;
-
     const mese = oggi().slice(0, 7);
     const delMese = tutti('fiat').filter(filtroPersona).filter(m => m.data.startsWith(mese));
     const entrate = delMese.filter(m => m.importo > 0).reduce((t, m) => t + m.importo, 0);
@@ -1587,44 +1614,195 @@ function vistaHome() {
             <strong class="patrimonio">${prezzo ? euroTondo(fiat + btcTot * prezzo) : btc(btcTot)}</strong>
             <span>${btc(btcTot)} · ${euroTondo(fiat)}</span>
         </div>
-        ${demo ? schedaDemo() : chipsPersone(true)}
+        ${demo ? schedaDemo() : chipsPersone()}
+        ${scelteVista()}
         ${primiPassi}
-        ${schedaSetup(st)}
-        <div class="scheda piramide" data-tour="piramide">
-            <div class="testa-grafico"><small>Piramide dei fondi</small>
-                <span class="allineamento">${st.allineamento !== null ? `<b class="${st.allineamento >= 90 ? 'positivo' : st.allineamento >= 70 ? 'arancio' : 'negativo'}">${Math.round(st.allineamento)}%</b> in equilibrio` : ''}
-                <button class="icona piccola" data-az="cfg-piramide" aria-label="Obiettivi della piramide">⚙</button></span></div>
-            ${piramide(st)}
-            <p class="nota legenda">Ogni piano è grande quanto la sua parte del patrimonio, il più piccolo in punta · bordo rosso = troppi fondi · tocca un piano</p>
-            <button class="link-confronto" data-az="info-setup" data-val="${st.cfg.setup}" data-tour="confronto">Oggi → dove tendere ›</button>
-        </div>
         <div data-tour="torta">${tortaPatrimonio(st)}</div>
-        <div class="sezione" data-tour="consigli"><span>Cosa fare</span></div>
-        ${consigli.length ? consigli.map(c => `<button class="consiglio" data-az="${c.az}" data-val="${esc(c.val)}"><b>${c.icona}</b><span>${c.testo}</span></button>`).join('')
-            : '<p class="nota equilibrio">✓ La piramide rispetta gli obiettivi del profilo. Niente da spostare.</p>'}
-        <p class="nota piccola">${NON_CONSIGLIO}</p>
-        ${approfondisci('piramide', 'profili')}
+        ${tendinaConsigli(st)}
         <div class="sezione" data-tour="conti"><span>Conti e wallet</span><button class="link" data-az="importa">Importa…</button></div>
         <div class="scheda">${elencoConti(st)}</div>
-        ${b ? `<div class="sezione"><span>Bitcoin</span><button class="link" data-az="tab" data-val="bitcoin">Movimenti ›</button></div>
-        <div class="griglia2">
-            <div class="scheda"><small>Investiti</small><strong>${euro(b.netti)}</strong></div>
-            <div class="scheda"><small>Guadagno</small><strong class="${b.guadagno === null ? '' : b.guadagno < 0 ? 'negativo' : 'positivo'}">${b.guadagno === null ? '—' : `${euro(b.guadagno, true)}${b.netti > 0 ? ` (${Math.round((b.guadagno / b.netti) * 100)}%)` : ''}`}</strong></div>
-            <div class="scheda"><small>Prezzo medio</small><strong>${b.medio ? `€ ${Math.round(b.medio).toLocaleString('it-IT')}` : '—'}</strong></div>
-            <button class="scheda" data-az="prezzo" style="text-align:left"><small>Prezzo ↻</small><strong>${b.p ? `€ ${Math.round(b.p).toLocaleString('it-IT')}` : '—'}</strong></button>
-        </div>
-        <div class="segmenti pieni">
-            ${[['mese', 'Mese'], ['trimestre', 'Trimestre'], ['anno', 'Anno']].map(([k, n]) => `<button class="${S.btcPeriodo === k ? 'attivo' : ''}" data-az="btc-periodo" data-val="${k}">${n}</button>`).join('')}
-        </div>
-        ${grafoBolle(b.acquisti, b.p, b.medio)}` : ''}
-        ${acquistaP2P()}
-        <div class="sezione"><span>${nomeMese(mese)}</span><button class="link" data-az="tab" data-val="movimenti">Movimenti ›</button></div>
-        <div class="riassunto">
-            <div class="scheda"><small>Entrate</small><strong class="positivo">${euroTondo(entrate)}</strong></div>
-            <div class="scheda"><small>Uscite</small><strong class="negativo">${euroTondo(uscite)}</strong></div>
-            <div class="scheda"><small>Spesa media</small><strong>${st.spesa ? euroTondo(st.spesa) : '—'}</strong></div>
-        </div>
+        <button class="riga-mese" data-az="tab" data-val="movimenti"><span>${nomeMese(mese)}</span>
+            <span><b class="positivo">+${euroTondo(entrate)}</b> <b class="negativo">−${euroTondo(uscite)}</b> ›</span></button>
     `;
+}
+
+function vistaFiat() {
+    const st = statoPiramide();
+    const fiat = tutti('fiat').filter(filtroPersona);
+    const mese = oggi().slice(0, 7), delMese = fiat.filter(m => m.data.startsWith(mese));
+    const entrate = delMese.filter(m => m.importo > 0).reduce((t, m) => t + m.importo, 0);
+    const uscite = -delMese.filter(m => m.importo < 0).reduce((t, m) => t + m.importo, 0);
+    const ric = ricorrenti(), attivi = ric.filter(g => g.attivo);
+    const mostrati = S.tuttiRicorrenti ? ric : attivi.slice(0, 8);
+    const sospese = fiat.filter(daClassificare), suggeriti = sospese.filter(m => !regolaPer(m.descrizione) && prevedi(m)).length;
+    return `
+        <div class="totale-btc">
+            <small>FIAT${S.persona ? ` di ${esc(S.persona)}` : ''}</small>
+            <strong class="patrimonio">${euro(st.strati.fiat.valore)}</strong>
+            <span>${nomeMese(mese)}: +${euroTondo(entrate)} · −${euroTondo(uscite)}</span>
+        </div>
+        ${chipsPersone()}
+        ${scelteVista()}
+        <div class="sezione"><span>Conti</span><button class="link" data-az="importa">Importa…</button></div>
+        <div class="scheda">${elencoConti(st, 'fiat')}</div>
+        ${sospese.length ? `<button class="avviso-regole" data-az="regole">${sospese.length} da classificare${suggeriti ? ` · 🤖 ${suggeriti} con un suggerimento` : ''} ›</button>` : ''}
+        <div class="sezione"><span>Pagamenti ricorrenti</span><span>${attivi.length ? `≈ ${euroTondo(attivi.reduce((t, g) => t + g.alMese, 0))}/mese` : ''}</span></div>
+        <div class="scheda">${mostrati.map(g => `<button class="riga-conto" data-az="ricorrente" data-val="${esc(g.k)}">
+                <span class="setup-icona">↻</span>
+                <span class="testo"><b>${esc(g.nome)}</b><small>${[g.cadenza, `${g.mov.length} volte`, g.tipologia, g.attivo ? '' : 'fermo'].filter(Boolean).map(esc).join(' · ')}</small></span>
+                <span class="cifra"><b>${euro(-g.medio)}</b><small>≈ ${euroTondo(g.alMese)}/mese</small></span></button>`).join('')
+            || '<p class="nota vuota">Nessun pagamento che si ripete, per ora: servono almeno tre volte in tre mesi diversi.</p>'}
+            ${ric.length > mostrati.length || S.tuttiRicorrenti ? `<button class="bottone secondario" data-az="tutti-ricorrenti">${S.tuttiRicorrenti ? 'Solo quelli attivi' : `Mostra tutti (${ric.length})`}</button>` : ''}</div>
+        <button class="bottone secondario" data-az="tab" data-val="movimenti" style="margin-top:0.75rem">☰ Tutti i movimenti</button>
+    `;
+}
+
+// ---------- recurring payments ----------
+
+// Words that say how a payment went, not to whom: dropped, so "Pagamento con carta Paypal *Easypark" is easypark.
+const PAROLE_VUOTE = new Set(['pagamento', 'pagamenti', 'con', 'carta', 'paypal', 'pos', 'addebito', 'sdd', 'bonifico', 'favore', 'del', 'della', 'dei',
+    'presso', 'acquisto', 'spa', 'srl', 'eur', 'www', 'com', 'sepa', 'diretto', 'disposizione', 'operazione', 'the', 'and', 'per', 'via', 'ltd', 'inc']);
+const FILE_RICORRENTI = 'ricorrenti.json';
+
+function parole(d) {
+    return String(d || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z]+/g, ' ').split(' ').filter(w => w.length > 2);
+}
+
+// The payee's first word, so every Esselunga shop is one group; a second word only when the first is too short to say much.
+function chiaveRicorrente(d) {
+    const w = parole(d).filter(x => !PAROLE_VUOTE.has(x));
+    return (w[0]?.length >= 4 ? w.slice(0, 1) : w.slice(0, 2)).join(' ');
+}
+
+// Names, merges and "not recurring" marks, beside the data like the rules.
+function mappaRicorrenti() {
+    try { return JSON.parse(A.leggi(FILE_RICORRENTI) || '{}').mappa || {}; } catch { return {}; }
+}
+
+function cambiaMappaRicorrenti(k, cambia) {
+    const m = mappaRicorrenti();
+    const x = cambia({ ...(m[k] || {}) });
+    if (Object.keys(x).length) m[k] = x; else delete m[k];
+    const errore = A.scrivi(FILE_RICORRENTI, JSON.stringify({ mappa: m }, null, 2) + '\n');
+    if (errore) throw new Error(errore);
+}
+
+function gruppoDi(m, mappa) {
+    let k = chiaveRicorrente(m.descrizione);
+    for (let i = 0; i < 5 && mappa[k]?.verso; i++) k = mappa[k].verso;
+    return k;
+}
+
+function numeroMesi(da, a) {
+    return (Number(a.slice(0, 4)) - Number(da.slice(0, 4))) * 12 + Number(a.slice(5, 7)) - Number(da.slice(5, 7)) + 1;
+}
+
+function cadenza(g) {
+    return !g ? '' : g <= 10 ? 'settimanale' : g <= 45 ? 'mensile' : g <= 75 ? 'bimestrale' : g <= 120 ? 'trimestrale' : g <= 200 ? 'semestrale' : g >= 300 ? 'annuale' : `ogni ${Math.round(g)} giorni`;
+}
+
+// Outgoing payments to the same payee, kept when they come back: three times in three different months, or once a
+// year. A group named by hand is always shown.
+function ricorrenti() {
+    const mappa = mappaRicorrenti(), gruppi = new Map();
+    for (const m of tutti('fiat').filter(filtroPersona)) {
+        if (m.importo >= 0 || /giroconto|trasferiment/i.test(`${m.tipologia} ${m.categoria}`)) continue;
+        const k = gruppoDi(m, mappa);
+        if (k) (gruppi.get(k) || gruppi.set(k, []).get(k)).push(m);
+    }
+    const dal = spostaMese(oggi().slice(0, 7), -12), out = [];
+    for (const [k, mov] of gruppi) {
+        const x = mappa[k] || {};
+        if (x.no) continue;
+        mov.sort((a, b) => a.data.localeCompare(b.data));
+        const mesi = new Set(mov.map(m => m.data.slice(0, 7))).size;
+        const salti = mov.slice(1).map((m, i) => giorniTra(mov[i].data, m.data)).filter(g => g > 0).sort((a, b) => a - b);
+        const passo = salti.length ? salti[Math.floor(salti.length / 2)] : 0;
+        const annuale = mov.length >= 2 && passo >= 330 && passo <= 400;
+        if (!x.nome && !annuale && (mov.length < 3 || mesi < 3)) continue;
+        const ultimo = mov.at(-1), recenti = mov.filter(m => m.data.slice(0, 7) >= dal);
+        // Spread over the months since the first recent payment, so a ledger six months old is not divided by twelve.
+        const nMesi = recenti.length ? Math.min(12, numeroMesi(recenti[0].data.slice(0, 7), oggi().slice(0, 7))) : 12;
+        out.push({
+            k, mov, passo, cadenza: cadenza(passo), ultimo,
+            nome: x.nome || k.replace(/\b[a-z]/g, c => c.toUpperCase()),
+            medio: mov.reduce((t, m) => t + m.importo, 0) / mov.length,
+            alMese: -recenti.reduce((t, m) => t + m.importo, 0) / nMesi,
+            attivo: !!passo && giorniTra(ultimo.data, oggi()) <= passo * 2 + 10,
+            tipologia: perUso(mov.filter(m => !daClassificare(m)).map(m => m.tipologia))[0] || '',
+            uniti: Object.entries(mappa).filter(([, y]) => y.verso === k).map(([c]) => c),
+        });
+    }
+    return out.sort((a, b) => b.attivo - a.attivo || b.alMese - a.alMese);
+}
+
+function foglioRicorrente(f) {
+    const ric = ricorrenti(), g = ric.find(x => x.k === f.k);
+    if (!g) return '<h2>Ricorrente<button class="icona" data-az="chiudi" aria-label="Chiudi">✕</button></h2><p class="nota">Non è più tra i ricorrenti.</p>';
+    const v = f.bozza || (f.bozza = { nome: g.nome, tipologia: g.tipologia, categoria: perUso(g.mov.map(m => m.categoria).filter(c => c && !stesso(c, 'Da classificare')))[0] || '' });
+    const fiat = tutti('fiat');
+    const tipologie = perUso(fiat.filter(m => !daClassificare(m)).map(m => m.tipologia));
+    const categorie = perUso(fiat.map(m => m.categoria).filter(c => c && !stesso(c, 'Da classificare')));
+    const altri = ric.filter(x => x.k !== g.k).slice(0, 20);
+    return `
+        <h2>↻ ${esc(g.nome)}<button class="icona" data-az="chiudi" aria-label="Chiudi">✕</button></h2>
+        <p class="nota">${[g.cadenza, `${g.mov.length} pagamenti`, `in media ${euro(-g.medio)}`, `≈ ${euroTondo(g.alMese)}/mese`].filter(Boolean).join(' · ')}${g.passo && g.attivo ? `<br>prossimo verso il ${new Date(Date.parse(`${g.ultimo.data}T12:00:00`) + g.passo * 864e5).toLocaleDateString('it-IT', { day: 'numeric', month: 'long' })}` : ''}</p>
+        <div class="campo"><label>Nome</label><input data-campo="nome" value="${esc(v.nome)}" autocomplete="off"></div>
+        <div class="affiancati">
+            <div class="campo"><label>Tipologia</label><input data-campo="tipologia" list="l-tip" value="${esc(v.tipologia)}" autocomplete="off">${datalist('l-tip', tipologie)}</div>
+            <div class="campo"><label>Categoria</label><input data-campo="categoria" list="l-cat" value="${esc(v.categoria)}" autocomplete="off">${datalist('l-cat', categorie)}</div>
+        </div>
+        ${chips('tipologia', tipologie, v.tipologia)}
+        ${f.errore ? `<p class="errore">${esc(f.errore)}</p>` : ''}
+        <button class="bottone" data-az="salva-ricorrente">Salva e classifica tutti</button>
+        <p class="nota">La tipologia diventa anche una regola «${esc(g.k)}», per i prossimi import.</p>
+        ${altri.length ? `<div class="campo"><label>È lo stesso di…</label><div class="chips a-capo">${altri.map(x => `<button class="chip" data-az="unisci-ricorrente" data-val="${esc(x.k)}">+ ${esc(x.nome)}</button>`).join('')}</div></div>` : ''}
+        ${g.uniti.length ? `<div class="campo"><label>Uniti qui</label><div class="chips a-capo">${g.uniti.map(c => `<button class="chip attivo" data-az="separa-ricorrente" data-val="${esc(c)}">${esc(c)} ✕</button>`).join('')}</div></div>` : ''}
+        <button class="bottone secondario" data-az="non-ricorrente">Non è un pagamento ricorrente</button>
+        <div class="sezione"><span>Pagamenti</span></div>
+        ${g.mov.slice().reverse().slice(0, 30).map(voce).join('')}
+    `;
+}
+
+// ---------- the local category model ----------
+
+// Naive Bayes on the words of the descriptions already filed: tiny, offline, and it learns from every movement
+// classified by hand. The sign is a word too, so a salary and a refund do not look like a purchase.
+let modelloCache = null;
+function tokenModello(m) {
+    return [m.importo < 0 ? '#uscita' : '#entrata', ...new Set(parole(m.descrizione))];
+}
+
+function modello() {
+    const fiat = tutti('fiat');
+    const firma = `${fiat.length}:${Object.values(S.file).reduce((t, f) => t + f.mtime + f.size, 0)}`;
+    if (modelloCache?.firma === firma) return modelloCache;
+    const classi = new Map(), voc = new Set();
+    let docs = 0;
+    for (const m of fiat) {
+        if (daClassificare(m)) continue;
+        const t = tokenModello(m);
+        if (t.length < 2) continue;
+        const c = classi.get(m.tipologia) || { n: 0, tot: 0, parole: new Map(), cat: new Map() };
+        c.n++; docs++;
+        for (const w of t) { c.parole.set(w, (c.parole.get(w) || 0) + 1); c.tot++; voc.add(w); }
+        if (m.categoria && !stesso(m.categoria, 'Da classificare')) c.cat.set(m.categoria, (c.cat.get(m.categoria) || 0) + 1);
+        classi.set(m.tipologia, c);
+    }
+    return (modelloCache = { firma, classi, V: voc.size, docs });
+}
+
+// The likeliest type with its probability, or null when no word of the description was ever seen.
+function prevedi(m) {
+    const { classi, V, docs } = modello();
+    const t = tokenModello(m);
+    if (classi.size < 2 || t.length < 2) return null;
+    const punti = [...classi].map(([tip, c]) => ({ tip, c, lp: Math.log(c.n / docs) + t.reduce((s, w) => s + Math.log(((c.parole.get(w) || 0) + 1) / (c.tot + V)), 0) }))
+        .sort((a, b) => b.lp - a.lp);
+    const { tip, c, lp } = punti[0];
+    if (!t.slice(1).some(w => c.parole.has(w))) return null;
+    const p = 1 / punti.reduce((s, x) => s + Math.exp(x.lp - lp), 0);
+    return { tipologia: tip, categoria: [...c.cat].sort((a, b) => b[1] - a[1])[0]?.[0] || '', p };
 }
 
 // ---------- tutorial ----------
@@ -1637,9 +1815,9 @@ const TAPPE = [
     { trova: () => q('[data-tour=setup]'), testo: 'Il <b>profilo</b> lo suggerisce l’app guardando come sono divisi i tuoi fondi: no coiner, alle prime armi, massimalista… Tocca <b>!</b> per sapere cosa significa.' },
     { trova: () => q('[data-tour=piramide]'), testo: '△ La <b>piramide dei fondi</b>: ❄ cold wallet alla base, 🔥 hot wallet in mezzo, ⚡ Lightning in punta. Ogni piano è grande quanto i suoi fondi, euro compresi: se i conti non tornano, la forma lo mostra. Tocca un piano per i dettagli.' },
     { trova: () => q('[data-tour=confronto]'), testo: 'Due piramidi a confronto: <b>oggi</b> e <b>dove tenderebbero</b> i fondi col profilo. Lo stesso confronto compare quando cambi profilo.' },
-    { trova: () => q('[data-tour=torta] .torta'), testo: 'Bitcoin contro euro, al prezzo di oggi.' },
-    { trova: () => q('[data-tour=consigli]'), testo: '<b>Cosa fare</b>: gli spostamenti per tenere la piramide in equilibrio. Sono indicazioni, non consigli finanziari.' },
-    { trova: () => q('[data-tour=conti]'), testo: 'Scendendo trovi <b>conti e wallet</b>, poi i <b>bitcoin</b> e il mese. Tocca un conto per i suoi movimenti, per rinominarlo o per spostare fondi in un altro.' },
+    { trova: () => q('[data-tour=torta] .torta'), testo: 'Bitcoin contro FIAT, al prezzo di oggi. Tocca una fetta: <b>Bitcoin</b> porta a piramide, profilo e acquisti, <b>FIAT</b> a conti e pagamenti ricorrenti.' },
+    { trova: () => q('[data-tour=consigli]'), testo: '<b>Cosa fare</b> resta chiuso finché non lo apri: gli spostamenti per tenere la piramide in equilibrio. Sono indicazioni, non consigli finanziari.' },
+    { trova: () => q('[data-tour=conti]'), testo: '<b>Conti e wallet</b> per persona, poi FIAT e Bitcoin: tocca un gruppo per aprirlo e un conto per movimenti, nome, trasferimenti o per eliminarlo.' },
     { trova: () => q('.nav .fab-centro'), tondo: true, testo: '<b>+</b> aggiunge un movimento: una spesa, un’entrata o un acquisto di bitcoin.' },
     { trova: () => q('.testata [data-az=menu]'), tondo: true, testo: '☰ Dal menu: <b>bollette</b>, sincronizzazione e backup, import da banca e wallet, regole delle categorie e questo tutorial. Buon bilancio! 🎉' },
 ];
@@ -1873,7 +2051,7 @@ function pronto() {
     return A.permesso() && A.cartella() && pref.io && leggiLocale('bilancio.avviato', false);
 }
 
-const TITOLI = { home: 'Bilancio', movimenti: 'Movimenti', bitcoin: 'Bitcoin', bollette: 'Bollette' };
+const TITOLI = { home: 'Bilancio', movimenti: 'Movimenti', bitcoin: 'Bitcoin', fiat: 'FIAT', bollette: 'Bollette' };
 
 function disegna() {
     const app = document.getElementById('app');
@@ -1882,17 +2060,17 @@ function disegna() {
         return;
     }
     if (!TITOLI[S.tab]) S.tab = 'home';
-    const viste = { home: vistaHome, movimenti: vistaMovimenti, bollette: vistaBollette, bitcoin: vistaBitcoin };
+    const viste = { home: vistaHome, movimenti: vistaMovimenti, bollette: vistaBollette, bitcoin: vistaBitcoin, fiat: vistaFiat };
     const cerca = document.activeElement?.dataset?.campo === 'cerca';
     const posizione = cerca ? document.activeElement.selectionStart : null;
     app.innerHTML = `
-        <header class="testata">${S.tab === 'bitcoin' || S.tab === 'bollette' ? '<button class="icona" data-az="tab" data-val="home" aria-label="Indietro">‹</button>' : '<button class="icona" data-az="menu" aria-label="Menu">☰</button>'}<h1>${TITOLI[S.tab]}</h1></header>
+        <header class="testata">${S.tab === 'bitcoin' || S.tab === 'fiat' || S.tab === 'bollette' ? '<button class="icona" data-az="tab" data-val="home" aria-label="Indietro">‹</button>' : '<button class="icona" data-az="menu" aria-label="Menu">☰</button>'}<h1>${TITOLI[S.tab]}</h1></header>
         ${demo ? '<div class="striscia-demo"><span>🎓 <b>Demo</b> · dati di esempio</span><button data-az="esci-demo">Esci</button></div>' : ''}
         ${S.conflitti.length ? `<div class="conflitto">⚠ Syncthing ha creato copie in conflitto: i movimenti che contengono non si vedono qui. Uniscile a mano dal PC e cancellale.<br><small>${S.conflitti.map(esc).join(', ')}</small></div>` : ''}
         ${S.vecchioFormato ? '<div class="conflitto">I dati in questa cartella sono ancora nel formato vecchio (fiat/ e bitcoin/). Aspetta che Syncthing porti le cartelle dei portafogli.</div>' : ''}
         <main class="contenuto">${viste[S.tab]()}</main>
         <nav class="nav">
-            <button class="${S.tab === 'home' || S.tab === 'bitcoin' ? 'attivo' : ''}" data-az="tab" data-val="home"><b>△</b>Fondi</button>
+            <button class="${S.tab === 'home' || S.tab === 'bitcoin' || S.tab === 'fiat' ? 'attivo' : ''}" data-az="tab" data-val="home"><b>△</b>Fondi</button>
             <button class="fab-centro" data-az="nuovo" aria-label="Aggiungi un movimento">+</button>
             <button class="${S.tab === 'movimenti' ? 'attivo' : ''}" data-az="tab" data-val="movimenti"><b>☰</b>Movimenti</button>
         </nav>`;
@@ -1942,7 +2120,7 @@ function disegnaFoglio() {
     const f = S.foglio;
     const el = document.getElementById('foglio');
     if (!f) { el.innerHTML = ''; return; }
-    const fogli = { aggiungi: foglioAggiungi, piano: foglioPiano, setup: foglioSetup, infosetup: foglioInfoSetup, sync: foglioSync, piramide: foglioPiramide, conto: foglioConto, trasferisci: foglioTrasferisci, menu: foglioMenu, demo: foglioDemo, regole: foglioRegole, impostazioni: foglioImpostazioni, bitcoin: foglioBitcoin, fiat: foglioFiat, portafoglio: foglioPortafoglio, importa: foglioImporta };
+    const fogli = { aggiungi: foglioAggiungi, piano: foglioPiano, setup: foglioSetup, infosetup: foglioInfoSetup, sync: foglioSync, piramide: foglioPiramide, conto: foglioConto, trasferisci: foglioTrasferisci, menu: foglioMenu, demo: foglioDemo, regole: foglioRegole, impostazioni: foglioImpostazioni, bitcoin: foglioBitcoin, fiat: foglioFiat, portafoglio: foglioPortafoglio, importa: foglioImporta, ricorrente: foglioRicorrente };
     const forma = f.tipo === 'menu' ? 'pannello cassetto' : f.tipo === 'regole' ? 'pannello pieno' : 'pannello';
     el.innerHTML = `<div class="velo" data-az="chiudi"></div><div class="${forma}">${f.tipo === 'menu' ? '' : '<div class="maniglia"></div>'}${fogli[f.tipo](f)}</div>`;
 }
@@ -2257,26 +2435,20 @@ function foglioMenu() {
     return `
         <h2>Bilancio</h2>
         <button class="voce-menu" data-az="vai" data-val="bollette"><b>⚡</b><span>Bollette<small>Luce, gas, acqua, rifiuti</small></span></button>
-        <button class="voce-menu" data-az="vai" data-val="bitcoin"><b>₿</b><span>Bitcoin<small>Acquisti, prezzo medio, sats</small></span></button>
         <button class="voce-menu" data-az="regole"><b>⇄</b><span>Regole delle categorie<small>${regole().length} regole${sospese ? ` · ${sospese} da classificare` : ''}</small></span></button>
         <button class="voce-menu" data-az="importa"><b>⇩</b><span>Importa movimenti<small>BBVA, Phoenix, BlueWallet…</small></span></button>
-        <button class="voce-menu" data-az="scegli-setup"><b>△</b><span>Profilo della piramide<small>${esc(setupDi(statoPiramide().cfg.setup).nome)}${configPiramide() ? '' : ' (automatico)'}</small></span></button>
         ${demo ? '<button class="voce-menu" data-az="esci-demo"><b>🎓</b><span>Esci dalla demo<small>Torna ai tuoi dati</small></span></button>'
             : '<button class="voce-menu" data-az="demo"><b>🎓</b><span>Demo<small>Tre portafogli di esempio per imparare</small></span></button>'}
         <button class="voce-menu" data-az="sync"><b>🔄</b><span>Sincronizzazione e backup<small>Syncthing o cloud: dove stanno i dati</small></span></button>
         <a class="voce-menu" href="${ORTIX}" target="_blank" rel="noopener"><b>📖</b><span>Articoli di Ortix<small>Piramide, wallet, Lightning, Syncthing</small></span></a>
         <button class="voce-menu" data-az="tutorial"><b>?</b><span>Tutorial<small>Il giro guidato dell’app</small></span></button>
         <button class="voce-menu" data-az="impostazioni"><b>⚙</b><span>Impostazioni</span></button>
-        <button class="voce-menu" data-az="ricarica"><b>↻</b><span>Rileggi i file</span></button>
     `;
 }
 
 function foglioImpostazioni() {
     return `
         <h2>Impostazioni<button class="icona" data-az="chiudi" aria-label="Chiudi">✕</button></h2>
-        ${persone().length > 1 ? `<div class="campo"><label>Vista</label>
-            <div class="chips">${['', ...persone()].map(p => `<button class="chip${pref.vista === p ? ' attivo' : ''}" data-az="vista" data-val="${esc(p)}">${p ? esc(p) : 'Tutti'}</button>`).join('')}</div>
-            <p class="nota">Di chi sono i fondi, la piramide e i movimenti che vedi.</p></div>` : ''}
         <div class="campo"><label>Chi sei</label>${chips('io', persone(), pref.io)}</div>
         <div class="campo"><label>Unità bitcoin</label>
             <div class="chips">
@@ -2312,8 +2484,12 @@ function daClassificare(m) {
 
 // The first rule whose text is in the description wins, so a narrower rule goes above a broader one.
 function regolaPer(descrizione, lista = regole()) {
-    const d = String(descrizione || '').toLowerCase();
-    return d ? lista.find(x => x.testo && d.includes(x.testo.toLowerCase())) : undefined;
+    const d = String(descrizione || '').toLowerCase(), n = ` ${parole(d).join(' ')} `;
+    return d ? lista.find(x => {
+        if (!x.testo) return false;
+        const w = parole(x.testo);
+        return d.includes(x.testo.toLowerCase()) || (w.length > 0 && n.includes(` ${w.join(' ')} `));
+    }) : undefined;
 }
 
 // A rule without a category files the movement where that type usually goes.
@@ -2321,24 +2497,43 @@ function categoriaPer(x) {
     return x.categoria || perUso(tutti('fiat').filter(m => m.tipologia === x.tipologia && !stesso(m.categoria, 'Da classificare')).map(m => m.categoria))[0] || '';
 }
 
-function applicaRegole() {
-    const lista = regole();
-    const daCambiare = tutti('fiat').filter(m => daClassificare(m) && regolaPer(m.descrizione, lista));
+// cambi: movement -> { tipologia, categoria }; one write per yearly file.
+function classifica(cambi) {
     const gruppi = new Map();
-    for (const m of daCambiare) {
-        const k = `${m.persona}/${m.conto}/${m.data.slice(0, 4)}`;
-        (gruppi.get(k) || gruppi.set(k, []).get(k)).push(m.id);
+    for (const [m, x] of cambi) {
+        const p = trovaPortafoglio(m.persona, m.conto);
+        if (!p) continue;
+        const k = `${p.cartella}|${m.data.slice(0, 4)}`;
+        (gruppi.get(k) || gruppi.set(k, { p, anno: m.data.slice(0, 4), per: new Map() }).get(k)).per.set(m.id, x);
     }
-    for (const [k, ids] of gruppi) {
-        const [persona, conto, anno] = [k.slice(0, k.indexOf('/')), k.slice(k.indexOf('/') + 1, k.lastIndexOf('/')), k.slice(k.lastIndexOf('/') + 1)];
-        const quali = new Set(ids);
-        cambiaAnno(trovaPortafoglio(persona, conto), anno, righe => righe.map(m => {
-            if (!quali.has(m.id)) return m;
-            const x = regolaPer(m.descrizione, lista);
-            return { ...m, tipologia: x.tipologia, categoria: categoriaPer(x) };
-        }));
+    for (const { p, anno, per } of gruppi.values()) cambiaAnno(p, anno, righe => righe.map(m => (per.has(m.id) ? { ...m, ...per.get(m.id) } : m)));
+    return cambi.size;
+}
+
+function applicaRegole() {
+    const lista = regole(), cambi = new Map();
+    for (const m of tutti('fiat').filter(daClassificare)) {
+        const x = regolaPer(m.descrizione, lista);
+        if (x) cambi.set(m, { tipologia: x.tipologia, categoria: categoriaPer(x) });
     }
-    return daCambiare.length;
+    return classifica(cambi);
+}
+
+function suggerimentiModello() {
+    const lista = regole(), perDescr = new Map();
+    for (const m of tutti('fiat').filter(daClassificare)) {
+        if (regolaPer(m.descrizione, lista)) continue;
+        const d = m.descrizione || '';
+        const g = perDescr.get(d) || perDescr.set(d, { d, mov: [], x: prevedi(m) }).get(d);
+        g.mov.push(m);
+    }
+    return [...perDescr.values()].filter(g => g.x).sort((a, b) => b.x.p - a.x.p || b.mov.length - a.mov.length);
+}
+
+function accettaSuggerimenti(gruppi) {
+    const cambi = new Map();
+    for (const g of gruppi) for (const m of g.mov) cambi.set(m, { tipologia: g.x.tipologia, categoria: g.x.categoria || categoriaPer(g.x) });
+    return classifica(cambi);
 }
 
 function foglioRegole(f) {
@@ -2372,6 +2567,14 @@ function foglioRegole(f) {
         ${lista.length ? `<div class="sezione"><span>Regole (${lista.length})</span></div>
             ${lista.map((x, i) => `<div class="regola"><span>«${esc(x.testo)}» → <b>${esc(x.tipologia)}</b>${x.categoria ? ` · ${esc(x.categoria)}` : ''}</span>
                 <span>${i ? `<button class="icona" data-az="sposta-regola" data-val="${i}" aria-label="Più in alto">↑</button>` : ''}<button class="icona" data-az="togli-regola" data-val="${i}" aria-label="Togli">✕</button></span></div>`).join('')}` : ''}
+        ${(() => {
+            const sugg = suggerimentiModello(), sicuri = sugg.filter(g => g.x.p >= 0.8);
+            return sugg.length ? `<div class="sezione"><span>🤖 Suggeriti dal modello</span></div>
+                <p class="nota">Impara dai movimenti che hai già classificato, qui nel telefono. Controlla prima di accettare.</p>
+                ${sugg.slice(0, 25).map(g => `<div class="regola"><span>«${esc(g.d || '(senza descrizione)')}»${g.mov.length > 1 ? ` ×${g.mov.length}` : ''} → <b>${esc(g.x.tipologia)}</b>${g.x.categoria ? ` · ${esc(g.x.categoria)}` : ''} <small class="${g.x.p >= 0.8 ? 'positivo' : 'arancio'}">${Math.round(g.x.p * 100)}%</small></span>
+                    <span><button class="icona" data-az="accetta-suggerimento" data-val="${esc(g.d)}" aria-label="Accetta">✓</button></span></div>`).join('')}
+                ${sicuri.length ? `${(n => `<button class="bottone" data-az="accetta-sicuri">Accetta ${n === 1 ? 'quello' : `i ${n}`} sopra l’80%</button>`)(sicuri.reduce((t, g) => t + g.mov.length, 0))}` : ''}` : '';
+        })()}
         ${sospese.length ? `<div class="sezione"><span>Da classificare (${sospese.length})</span></div>
             ${coperte ? `<button class="bottone" data-az="applica-regole">Applica le regole a ${coperte} movimenti</button>` : ''}
             <p class="nota">Tocca una descrizione per farne una regola.</p>
@@ -2721,7 +2924,49 @@ const azioni = {
     'vista-cat': v => { S.vistaCat = v; },
     cat: v => { S.catAperta = S.catAperta === v ? '' : v; },
     persona: v => { S.persona = v; },
-    vista: v => { pref.vista = v; S.persona = v; S.conto = ''; disegnaFoglio(); },
+    vista: v => { pref.vista = v; S.persona = v; S.conto = ''; },
+    consigli: () => { S.consigliAperti = !S.consigliAperti; },
+    'tutti-ricorrenti': () => { S.tuttiRicorrenti = !S.tuttiRicorrenti; },
+    ricorrente: v => { apriFoglio({ tipo: 'ricorrente', k: v }); return false; },
+    'salva-ricorrente': () => {
+        leggiBozza();
+        const f = S.foglio, b = f.bozza, g = ricorrenti().find(x => x.k === f.k);
+        if (!g) return false;
+        try {
+            const nome = b.nome.trim(), tipologia = b.tipologia.trim(), categoria = b.categoria.trim() || (tipologia ? categoriaPer({ tipologia }) : '');
+            cambiaMappaRicorrenti(g.k, x => { if (nome && nome !== g.k.replace(/\b[a-z]/g, c => c.toUpperCase())) x.nome = nome; else delete x.nome; return x; });
+            if (tipologia) {
+                salvaRegole([{ testo: g.k, tipologia, categoria }, ...regole().filter(x => !stesso(x.testo, g.k))]);
+                classifica(new Map(g.mov.map(m => [m, { tipologia, categoria }])));
+            }
+        } catch (e) { f.errore = e.message; disegnaFoglio(); return false; }
+        chiudiFoglio();
+        avvisa(`${b.nome.trim() || g.nome} salvato`);
+        return true;
+    },
+    'unisci-ricorrente': v => {
+        const f = S.foglio;
+        try { cambiaMappaRicorrenti(v, x => ({ ...x, verso: f.k })); } catch (e) { avvisa(e.message); return false; }
+        f.bozza = null; disegnaFoglio(); return true;
+    },
+    'separa-ricorrente': v => {
+        try { cambiaMappaRicorrenti(v, x => { delete x.verso; return x; }); } catch (e) { avvisa(e.message); return false; }
+        disegnaFoglio(); return true;
+    },
+    'non-ricorrente': () => {
+        const f = S.foglio;
+        try { cambiaMappaRicorrenti(f.k, x => ({ ...x, no: true })); } catch (e) { avvisa(e.message); return false; }
+        chiudiFoglio(); avvisa('Tolto dai ricorrenti'); return true;
+    },
+    'accetta-suggerimento': v => {
+        const g = suggerimentiModello().find(x => x.d === v);
+        if (g) avvisa(`${accettaSuggerimenti([g])} movimenti classificati`);
+        disegnaFoglio(); return true;
+    },
+    'accetta-sicuri': () => {
+        avvisa(`${accettaSuggerimenti(suggerimentiModello().filter(g => g.x.p >= 0.8))} movimenti classificati`);
+        disegnaFoglio(); return true;
+    },
     gruppo: v => { if (!S.aperti.delete(v)) S.aperti.add(v); },
     'elimina-portafoglio': () => {
         const f = S.foglio, p = trovaPortafoglio(f.persona, f.nome);
@@ -2970,7 +3215,9 @@ document.addEventListener('input', e => {
     if (campo === 'io' && !S.foglio) { pref.io = e.target.value.trim(); disegna(); return; }
     if (!S.foglio) return;
     if (S.foglio.tipo === 'fiat' && campo === 'descrizione') {
-        const b = S.foglio.bozza, x = regolaPer(e.target.value);
+        const b = S.foglio.bozza;
+        let x = regolaPer(e.target.value);
+        if (!x && b) { const y = prevedi({ descrizione: e.target.value, importo: numero(b.importo) || -1 }); if (y && y.p >= 0.8) x = y; }
         if (x && b && (!b.tipologia || b.daRegola)) {
             b.tipologia = x.tipologia; b.categoria = categoriaPer(x); b.daRegola = true;
             const t = document.querySelector('#foglio [data-campo=tipologia]'), c = document.querySelector('#foglio [data-campo=categoria]');
