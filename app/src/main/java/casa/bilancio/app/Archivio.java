@@ -121,6 +121,17 @@ public class Archivio {
         }
     }
 
+    /** Moves a folder into .cestino beside the data, stamped with the time, so it can be brought back. Returns "" or the error. */
+    @JavascriptInterface
+    public String cestina(String relativo) {
+        File f = dentro(relativo);
+        if (f == null || relativo.trim().isEmpty() || !f.exists()) return "Non trovo " + relativo;
+        File cestino = dentro(".cestino");
+        if (!cestino.isDirectory() && !cestino.mkdirs()) return "Non riesco a creare " + cestino;
+        File dest = new File(cestino, relativo.replace('/', '_') + "_" + System.currentTimeMillis());
+        return f.renameTo(dest) ? "" : "Non riesco a spostare " + relativo;
+    }
+
     /** Returns "" when written, otherwise the error. Written beside the file and renamed over it, so Syncthing never sends half a year. */
     @JavascriptInterface
     public String scrivi(String relativo, String testo) {

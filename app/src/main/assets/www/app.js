@@ -48,7 +48,12 @@ const pref = {
     set io(v) { scriviLocale('bilancio.io', v); },
     get unita() { return leggiLocale('bilancio.unita', 'BTC'); },
     set unita(v) { scriviLocale('bilancio.unita', v); },
+    // Whose funds the app shows, '' for everyone; opening a wallet narrows it only until back.
+    get vista() { return leggiLocale('bilancio.vista', ''); },
+    set vista(v) { scriviLocale('bilancio.vista', v); },
 };
+S.persona = pref.vista;
+S.aperti = new Set();
 
 // ---------- small helpers ----------
 
@@ -290,6 +295,7 @@ function archivioDemo(fs) {
         },
         leggi: k => fs[k] ?? null,
         scrivi(k, t) { fs[k] = t; mtime[k] = ++orologio; return ''; },
+        cestina(dir) { for (const k of Object.keys(fs)) if (k.startsWith(`${dir}/`)) delete fs[k]; return ''; },
     };
 }
 
@@ -309,6 +315,7 @@ function esciDemo() {
     demo = null;
     A = ARCHIVIO;
     Object.assign(S, { file: {}, persona: '', conto: '', tab: 'home', portafogli: new Map(), conflitti: [], vecchioFormato: false });
+    S.persona = pref.vista;
     S.prezzo = leggiLocale('bilancio.prezzo', null);
     if (A.permesso() && A.cartella()) carica();
     if (pronto()) aggiornaPrezzo();
@@ -344,7 +351,7 @@ function carica() {
     const radice = elenco('');
     for (const d of radice) {
         if (d.nome.includes('sync-conflict')) conflitti.push(d.nome);
-        if (!d.dir) continue;
+        if (!d.dir || d.nome.startsWith('.')) continue;
         for (const c of elenco(d.nome)) {
             if (!c.dir) continue;
             const cartella = `${d.nome}/${c.nome}`;
@@ -450,8 +457,14 @@ function rinominaPortafoglio(p, nome) {
     return nuovo;
 }
 
-function saldoDi(p) {
-    return tutti(p.tipo).filter(m => m.persona === p.persona && m.conto === p.nome).reduce((s, m) => s + (p.tipo === 'fiat' ? m.importo : m.bitcoin), 0);
+// The folder goes to .cestino inside the data folder rather than away: Syncthing carries the move, and a
+// wallet deleted by mistake comes back by moving it out again.
+function eliminaPortafoglio(p) {
+    if (typeof A.cestina !== 'function') throw new Error('Questa versione dell’app non sa eliminare: aggiornala');
+    const errore = A.cestina(p.cartella);
+    if (errore) throw new Error(errore);
+    if (S.conto === p.nome) S.conto = '';
+    carica();
 }
 
 // Two rows, one out of each portfolio, so nothing is earned or spent: giroconto keeps euro moves out of the
@@ -631,14 +644,10 @@ function persone() {
     return perUso([...tutti('fiat'), ...tutti('bitcoin')].map(m => m.persona));
 }
 
+// The view is picked in the settings; here it is only shown, and tapping it leads there.
 function chipsPersone(btcStile = false) {
-    const lista = persone();
-    if (lista.length < 2) return '';
-    const c = btcStile ? ' btc' : '';
-    return `<div class="chips">
-        <button class="chip${c}${S.persona ? '' : ' attivo'}" data-az="persona" data-val="">Tutti</button>
-        ${lista.map(p => `<button class="chip${c}${S.persona === p ? ' attivo' : ''}" data-az="persona" data-val="${esc(p)}">${esc(p)}</button>`).join('')}
-    </div>`;
+    if (persone().length < 2) return '';
+    return `<div class="chips"><button class="chip attivo${btcStile ? ' btc' : ''}" data-az="impostazioni">👤 ${S.persona ? esc(S.persona) : 'Tutti'} · cambia</button></div>`;
 }
 
 function filtroContoAttivo(tipo) {
@@ -1134,61 +1143,60 @@ const NON_CONSIGLIO = 'Non è un consiglio finanziario: è un esempio di come or
 const SETUP = {
     nocoiner: {
         articoli: ['iniziare', 'cuscinetto'],
-        nome: 'No coiner', icona: '🏦', hot: 0, ln: 0, mesi: 3, fiatMax: false, soloFiat: true,
+        nome: 'No coiner', icona: '🏦', hot: 0, ln: 0, fiatMax: false, soloFiat: true,
         breve: 'Nessun bitcoin: la piramide è tutta in euro.',
         per: 'Chi non ha bitcoin, o non li ha ancora registrati.',
         regole: ['La piramide ha un solo piano: gli euro.',
-            'Tre mesi di spese da parte sono il primo cuscinetto, bitcoin o no.',
+            'Un cuscinetto in euro per le emergenze viene prima di tutto, bitcoin o no.',
             'Per cominciare con i bitcoin c’è il profilo 🌱 Alle prime armi: un PAC verso un cold wallet.'],
     },
     inizio: {
         articoli: ['pac', 'cold'],
-        nome: 'Alle prime armi', icona: '🌱', hot: 0, ln: 0, mesi: 3, fiatMax: false,
+        nome: 'Alle prime armi', icona: '🌱', hot: 0, ln: 0, fiatMax: false,
         breve: 'Un PAC verso il cold wallet: si costruisce la base, senza spendere.',
         per: 'Chi ha appena iniziato: meno di sei mesi di acquisti, o pochi bitcoin rispetto agli euro.',
         regole: ['Tutti i bitcoin nel ❄ cold wallet: niente hot e niente Lightning finché la base non c’è.',
             'Un PAC (piano di accumulo): la stessa cifra ogni mese, scelta dentro quello che risparmi, qualunque sia il prezzo.',
-            'Gli euro restano dove sono: è il PAC a spostarli, un mese alla volta. Tre mesi di spese non si toccano.',
+            'Gli euro restano dove sono: è il PAC a spostarli, un mese alla volta. Il cuscinetto non si tocca.',
             'Gli altri piani della piramide arrivano dopo, quando la base è solida.'],
     },
     ortix: {
         articoli: ['piramide', 'hot'],
-        nome: 'Piramide Ortix', icona: '△', hot: 10, ln: 300, mesi: 3, fiatMax: false,
+        nome: 'Piramide Ortix', icona: '△', hot: 10, ln: 300, fiatMax: false,
         breve: 'La piramide classica: base cold, poco hot, una punta Lightning per spendere.',
         per: 'Chi accumula da un po’ e vuole tenere i fondi in ordine.',
         regole: ['❄ Cold wallet: il grosso, con le chiavi offline.',
             `🔥 Hot wallet: al massimo il ${HOT_MAX}%, perché sono fondi più esposti.`,
             '⚡ Lightning: qualche centinaio di euro per spendere, mai più di 1.000 €.',
-            'Tre mesi di spese in euro.'],
+            'In euro il cuscinetto che hai scelto.'],
     },
     negativo: {
         articoli: ['morto', 'pac'],
-        nome: 'In perdita', icona: '🧊', hot: 5, ln: 100, mesi: 6, fiatMax: false,
+        nome: 'In perdita', icona: '🧊', hot: 5, ln: 100, fiatMax: false,
         breve: 'Sotto il prezzo medio: si continua ad accumulare con gli euro che avanzano, spendendo poco.',
         per: 'Chi oggi ha bitcoin che valgono meno di quanto li ha pagati.',
         regole: ['Si continua ad accumulare solo con gli euro oltre il cuscinetto: i soldi delle spese non si toccano.',
-            'Cuscinetto più largo, sei mesi: il periodo si attraversa senza dover vendere.',
+            'Un cuscinetto abbondante: il periodo si attraversa senza dover vendere.',
             'Spese sotto la media: si tira avanti spendendo il meno possibile.',
             'Hot e Lightning al minimo.'],
     },
     massimalista: {
         articoli: ['vivere', 'cuscinetto'],
-        nome: 'Massimalista', icona: '🟠', hot: 5, ln: 1000, mesi: 1, fiatMax: true,
-        breve: 'In euro al massimo un mese di spese, tutto il resto in bitcoin.',
+        nome: 'Massimalista', icona: '🟠', hot: 5, ln: 1000, fiatMax: true,
+        breve: 'In euro solo il cuscinetto, tutto il resto in bitcoin.',
         per: 'Chi ha scelto di risparmiare solo in bitcoin.',
-        regole: ['Le spese mensili si stimano dai movimenti degli ultimi 12 mesi.',
-            'In euro al massimo un mese di spese: quello che avanza è un candidato a diventare bitcoin.',
+        regole: ['Il cuscinetto in euro è un tetto: quello che avanza è un candidato a diventare bitcoin.',
             'Lightning pieno, fino a 1.000 €, per pagare in sats.',
             'Hot wallet al 5%.'],
     },
     positivo: {
         articoli: ['vivere', 'lnSovrano'],
-        nome: 'Vivere in bitcoin', icona: '🚀', hot: 10, ln: 1000, mesi: 2, fiatMax: false,
+        nome: 'Vivere in bitcoin', icona: '🚀', hot: 10, ln: 1000, fiatMax: false,
         breve: 'Molto in guadagno: la piramide completa, spendendo in sats dalla punta.',
         per: 'Chi ha bitcoin che valgono almeno il doppio di quanto li ha pagati.',
         regole: ['La piramide completa: cold alla base, hot al 10% per i mesi a venire, Lightning fino a 1.000 €.',
             'Le spese di tutti i giorni si pagano dalla punta ⚡, che si ricarica dall’hot wallet.',
-            'Pochi euro, due mesi di spese: si vive da bitcoiner.',
+            'Pochi euro, solo il cuscinetto: si vive da bitcoiner.',
             'Il cold wallet non si tocca.'],
     },
 };
@@ -1201,37 +1209,51 @@ const NON_SPESA = /bitcoin|btc|investiment|giroconto|trasferiment|risparmi/i;
 const tra = (x, min, max, def) => (Number.isFinite(Number(x)) && x !== '' && x !== null ? Math.min(max, Math.max(min, Number(x))) : def);
 
 // A named profile always means its own numbers; only the hand-made one reads them from the file.
-function cfgDi(setup, c = {}) {
+// The euro cushion is an amount chosen by hand: guessing it from months of expenses never came out right.
+function cfgDi(setup, c = filePiramide()) {
     const base = SETUP[setup];
-    if (base) return { setup, hot: base.hot, ln: base.ln, mesi: base.mesi, fiatMax: base.fiatMax, soloFiat: !!base.soloFiat };
+    const cuscinetto = Math.max(0, Number(c.cuscinetti?.[S.persona || '*']) || 0);
+    if (base) return { setup, hot: base.hot, ln: base.ln, cuscinetto, fiatMax: base.fiatMax, soloFiat: !!base.soloFiat };
     const d = SETUP.ortix;
     return {
         setup,
         hot: tra(c.hot ?? c.obiettivi?.hot, 0, HOT_MAX, d.hot),
         ln: tra(c.ln, 0, LN_MAX, d.ln),
-        mesi: tra(c.mesi, 1, 24, d.mesi),
+        cuscinetto,
         fiatMax: typeof c.fiatMax === 'boolean' ? c.fiatMax : d.fiatMax,
         soloFiat: false,
     };
 }
 
+function filePiramide() {
+    try { return JSON.parse(A.leggi(FILE_PIRAMIDE) || '{}') || {}; } catch { return {}; }
+}
+
 // The profile picked by hand, or null when the app follows the funds.
 function configPiramide() {
-    let c = {};
-    try { c = JSON.parse(A.leggi(FILE_PIRAMIDE) || '{}'); } catch { c = {}; }
+    const c = filePiramide();
     const setup = SETUP[c.setup] || c.setup === 'mio' ? c.setup : null;
     return setup ? cfgDi(setup, c) : null;
 }
 
+// The cushions survive a change of profile: they belong to the person, not to the scheme.
 function salvaConfigPiramide(c) {
-    const errore = A.scrivi(FILE_PIRAMIDE, JSON.stringify(c, null, 2) + '\n');
+    const { cuscinetti } = filePiramide();
+    const errore = A.scrivi(FILE_PIRAMIDE, JSON.stringify(cuscinetti ? { ...c, cuscinetti } : c, null, 2) + '\n');
+    if (errore) throw new Error(errore);
+}
+
+function salvaCuscinetto(euro) {
+    const c = filePiramide();
+    const cuscinetti = { ...(c.cuscinetti || {}), [S.persona || '*']: euro };
+    const errore = A.scrivi(FILE_PIRAMIDE, JSON.stringify({ ...c, cuscinetti }, null, 2) + '\n');
     if (errore) throw new Error(errore);
 }
 
 function usaSetup(k) {
     if (k === 'auto') { salvaConfigPiramide({}); return; }
     const s = SETUP[k];
-    salvaConfigPiramide({ setup: k, hot: s.hot, ln: s.ln, mesi: s.mesi, fiatMax: s.fiatMax });
+    salvaConfigPiramide({ setup: k, hot: s.hot, ln: s.ln, fiatMax: s.fiatMax });
 }
 
 // Averages of the last twelve full months that have any movement, so a ledger started in March is not diluted.
@@ -1292,7 +1314,7 @@ function statoPiramide() {
     const consigliato = btcTot <= 0 ? 'nocoiner'
         : mesiAcquisto < 6 || (quotaBtc !== null && quotaBtc < 0.1) ? 'inizio'
         : guadagnoPct !== null && guadagnoPct < 0 ? 'negativo'
-        : quotaBtc !== null && quotaBtc >= 0.85 && spesa > 0 && fiat <= spesa * 1.5 ? 'massimalista'
+        : quotaBtc !== null && quotaBtc >= 0.85 ? 'massimalista'
         : guadagnoPct !== null && guadagnoPct >= 100 ? 'positivo' : 'ortix';
     const auto = !scelto;
     const cfg = scelto || cfgDi(consigliato);
@@ -1310,9 +1332,8 @@ function statoPiramide() {
         s.quota = btcTot > 0 ? (s.valore / btcTot) * 100 : 0;
         s.riempito = s.target > 0 ? s.valore / s.target : s.valore > 0 ? 2 : 0;
     }
-    const cuscinetto = spesa * cfg.mesi;
+    const cuscinetto = cfg.cuscinetto;
     const f = strati.fiat;
-    f.mesiCoperti = spesa > 0 ? f.valore / spesa : null;
     f.riempito = cfg.soloFiat ? (f.valore > 0 ? 1 : 0) : cuscinetto > 0 ? f.valore / cuscinetto : f.valore > 0 ? 1 : 0;
     f.troppo = !cfg.soloFiat && cuscinetto > 0 && (cfg.fiatMax ? f.valore > cuscinetto * 1.05 + 50 : f.valore > cuscinetto * 1.25 + 200);
 
@@ -1326,10 +1347,9 @@ function setupDi(k) {
 }
 
 const fmtPct = x => (x > 0 && x < 1 ? x.toFixed(1).replace('.', ',') : Math.round(x)) + '%';
-const fmtMesi = x => `${x.toFixed(1).replace('.', ',').replace(',0', '')} ${x >= 0.95 && x < 1.05 ? 'mese' : 'mesi'}`;
 
-// Where each layer's euro would go under a profile, at today's price. Spending money stays in euro up to the
-// profile's months of expenses; the rest is bitcoin, split as the profile says.
+// Where each layer's euro would go under a profile, at today's price. Euro stay euro up to the cushion (all of
+// them when no cushion is set); the rest is bitcoin, split as the profile says.
 function obiettiviPer(st, k) {
     const cfg = SETUP[k] ? cfgDi(k) : st.cfg;
     const { prezzo, strati: s } = st;
@@ -1337,7 +1357,7 @@ function obiettiviPer(st, k) {
     const ora = { fiat: s.fiat.valore };
     for (const x of ORDINE_BTC) ora[x] = prezzo ? s[x].valore * prezzo : 0;
     const tot = Object.values(ora).reduce((a, b) => a + b, 0);
-    const cuscinetto = st.spesa ? Math.min(tot, st.spesa * cfg.mesi) : ora.fiat;
+    const cuscinetto = cfg.cuscinetto > 0 ? Math.min(tot, cfg.cuscinetto) : ora.fiat;
     const fiat = cfg.soloFiat ? tot : cuscinetto;
     const b = tot - fiat;
     const ln = cfg.soloFiat ? 0 : Math.min(cfg.ln, LN_MAX, b * LN_QUOTA_MAX);
@@ -1405,7 +1425,7 @@ function piramide(st) {
     if (sfora > 0) for (let i = etichette.length - 1; i >= 0; i--) etichette[i] = Math.max(cima + 5 + i * passo, etichette[i] - sfora);
     const obiettivo = k => {
         const s = strati[k];
-        if (k === 'fiat') return cfg.soloFiat ? 'tutto in euro' : st.cuscinetto > 0 ? `${cfg.fiatMax ? 'al massimo' : 'cuscinetto'} ${fmtMesi(cfg.mesi)}: ${euroTondo(st.cuscinetto)}` : 'nessuna spesa registrata';
+        if (k === 'fiat') return cfg.soloFiat ? 'tutto in euro' : st.cuscinetto > 0 ? `${cfg.fiatMax ? 'al massimo' : 'cuscinetto'} ${euroTondo(st.cuscinetto)}` : 'cuscinetto non impostato';
         if (cfg.soloFiat) return 'obiettivo: niente bitcoin';
         if (k === 'ln') return prezzo ? `obiettivo fino a ${euroTondo(s.obiettivoEuro)}` : 'obiettivo: serve il prezzo BTC';
         if (k === 'hot') return `obiettivo ${cfg.hot}% dei bitcoin${prezzo && s.target ? ` · ${euroTondo(s.target * prezzo)}` : ''}`;
@@ -1415,7 +1435,7 @@ function piramide(st) {
         const { k } = f, s = strati[k], d = STRATI[k];
         const troppo = k === 'fiat' ? s.troppo : s.riempito > 1.15 && s.valore - s.target > st.btcTot * 0.02;
         const ym = (f.y1 + f.y2) / 2, ye = etichette[i];
-        const valore = k === 'fiat' ? `${euroTondo(s.valore)}${s.mesiCoperti !== null ? ` · ${fmtMesi(s.mesiCoperti)} di spese` : ''}` : `${btc(s.valore)}${prezzo ? ` · ${euroTondo(s.valore * prezzo)}` : ''}`;
+        const valore = k === 'fiat' ? euroTondo(s.valore) : `${btc(s.valore)}${prezzo ? ` · ${euroTondo(s.valore * prezzo)}` : ''}`;
         return `<g data-az="strato" data-val="${k}" class="piano">
             <polygon points="${trapezio(cx, mezza, cima, alto, f.y1, f.y2)}" fill="${d.colore}" stroke="${troppo ? 'var(--uscita)' : 'var(--sfondo)'}" stroke-width="${troppo ? 0.8 : 0.5}" ${troppo ? 'stroke-dasharray="2 1.2"' : ''}/>
             <polyline points="${cx + (mezza * (ym - cima)) / alto + 0.8},${ym} 66,${ye} 69,${ye}" fill="none" stroke="var(--bordo)" stroke-width="0.3"/>
@@ -1462,11 +1482,12 @@ function consigliPiramide(st) {
     if (daDire.length) out.push({ icona: '?', testo: `${daDire.map(w => `<b>${esc(w.p.nome)}</b>`).join(', ')}: livello non indicato, ${daDire.length > 1 ? 'li conto come cold. Toccali se sono hot' : 'lo conto come cold. Toccalo se è hot'}.`, az: 'strato', val: 'cold' });
 
     const f = s.fiat.valore, c = st.cuscinetto;
-    if (c > 0 && f < c * 0.9) out.push({ icona: '€', testo: `Gli euro coprono <b>${fmtMesi(f / st.spesa)}</b> di spese su ${fmtMesi(cfg.mesi)}: mancano ${euroTondo(c - f)}.`, az: 'strato', val: 'fiat' });
+    if (!cfg.soloFiat && !c) out.push({ icona: '€', testo: 'Nessun <b>cuscinetto in euro</b> impostato: scegli quanti euro tenere da parte, gli altri obiettivi partono da lì.', az: 'cfg-piramide', val: '' });
+    else if (c > 0 && f < c * 0.9) out.push({ icona: '€', testo: `Gli euro sono <b>${euroTondo(f)}</b> su un cuscinetto di ${euroTondo(c)}: mancano ${euroTondo(c - f)}.`, az: 'strato', val: 'fiat' });
     else if (s.fiat.troppo) {
         out.push(cfg.setup === 'negativo'
-            ? { icona: '🧊', testo: `<b>${euroTondo(f - c)}</b> oltre il cuscinetto di ${fmtMesi(cfg.mesi)}: in questo profilo è da qui, e solo da qui, che continua l’accumulo.`, az: 'info-setup', val: 'negativo' }
-            : { icona: '₿', testo: `<b>${euroTondo(f - c)}</b> in euro oltre ${cfg.fiatMax ? 'il massimo' : 'il cuscinetto'} di ${fmtMesi(cfg.mesi)}: candidati a diventare bitcoin nel ❄ cold wallet.`, az: 'strato', val: 'fiat' });
+            ? { icona: '🧊', testo: `<b>${euroTondo(f - c)}</b> oltre il cuscinetto di ${euroTondo(c)}: in questo profilo è da qui, e solo da qui, che continua l’accumulo.`, az: 'info-setup', val: 'negativo' }
+            : { icona: '₿', testo: `<b>${euroTondo(f - c)}</b> in euro oltre ${cfg.fiatMax ? 'il massimo' : 'il cuscinetto'} di ${euroTondo(c)}: candidati a diventare bitcoin nel ❄ cold wallet.`, az: 'strato', val: 'fiat' });
     }
     if (cfg.setup === 'inizio' && st.risparmio > 0) out.push({ icona: '🌱', testo: `Risparmi in media <b>${euroTondo(st.risparmio)}</b> al mese: la cifra del PAC verso il ❄ cold wallet si sceglie dentro questa, ogni mese uguale.`, az: 'info-setup', val: 'inizio' });
     if (cfg.setup === 'negativo' && st.spesa > 0) {
@@ -1499,18 +1520,41 @@ function tortaPatrimonio(st) {
     return torta(fette, ['Bitcoin', fmtPct(eur + btcTot * prezzo > 0 ? (btcTot * prezzo * 100) / (eur + btcTot * prezzo) : 0)]);
 }
 
-// Every wallet and account in one list, the emptied ones hidden as they would only clutter it.
+// Person, then euro and bitcoin, then the wallets: each group shows its total and opens on a tap.
+// Emptied wallets stay hidden as they would only clutter it.
 function elencoConti(st) {
-    const tante = persone().length > 1;
-    const righe = Object.values(st.strati).flatMap(s => s.wallet)
-        .filter(w => S.mostraZero || Math.abs(w.saldo) >= (w.p.tipo === 'fiat' ? 0.005 : 5e-9))
-        .sort((a, b) => (a.p.tipo === b.p.tipo ? 0 : a.p.tipo === 'fiat' ? -1 : 1) || ORDINE_BTC.indexOf(b.p.strato) - ORDINE_BTC.indexOf(a.p.strato) || Math.abs(b.saldo) - Math.abs(a.saldo));
-    const nascosti = S.portafogli.size - righe.length;
-    return `${righe.map(({ p, saldo }) => `<button class="riga-conto" data-az="gestisci-conto" data-val="${esc(p.nome)}" data-persona="${esc(p.persona)}">
+    const tutte = Object.values(st.strati).flatMap(s => s.wallet);
+    const visibile = w => S.mostraZero || Math.abs(w.saldo) >= (w.p.tipo === 'fiat' ? 0.005 : 5e-9);
+    const nascosti = tutte.filter(w => !visibile(w)).length;
+    const chi = [...new Set(tutte.map(w => w.p.persona))].sort((a, b) => (b === pref.io) - (a === pref.io) || a.localeCompare(b));
+    const riga = ({ p, saldo }) => `<button class="riga-conto" data-az="gestisci-conto" data-val="${esc(p.nome)}" data-persona="${esc(p.persona)}">
             <span class="setup-icona" style="color:${STRATI[p.strato].colore}">${STRATI[p.strato].icona}</span>
-            <span class="testo"><b>${esc(p.nome)}</b><small>${STRATI[p.strato].nome}${tante ? ` · ${esc(p.persona)}` : ''}</small></span>
+            <span class="testo"><b>${esc(p.nome)}</b><small>${STRATI[p.strato].nome}</small></span>
             <span class="cifra"><b class="${saldo < 0 ? 'negativo' : ''}">${p.tipo === 'fiat' ? euro(saldo) : btc(saldo)}</b>${p.tipo === 'bitcoin' && st.prezzo ? `<small>≈ ${euroTondo(Math.max(0, saldo) * st.prezzo)}</small>` : ''}</span>
-        </button>`).join('') || '<p class="nota vuota">Nessun portafoglio.</p>'}
+        </button>`;
+    const gruppo = (chiave, icona, titolo, wallet, cifra, sotto) => {
+        const aperto = S.aperti.has(chiave), visti = wallet.filter(visibile);
+        return `<button class="testa-gruppo${aperto ? ' aperto' : ''}" data-az="gruppo" data-val="${esc(chiave)}">
+                <span class="freccia">${aperto ? '▾' : '▸'}</span><span class="testo"><b>${icona} ${titolo}</b><small>${visti.length} ${visti.length === 1 ? 'portafoglio' : 'portafogli'}</small></span>
+                <span class="cifra"><b>${cifra}</b>${sotto ? `<small>${sotto}</small>` : ''}</span></button>
+            ${aperto ? `<div class="gruppo">${visti.map(riga).join('') || '<p class="nota vuota">Tutti a zero.</p>'}</div>` : ''}`;
+    };
+    const blocco = persona => {
+        const suoi = tutte.filter(w => w.p.persona === persona);
+        const fiat = suoi.filter(w => w.p.tipo === 'fiat').sort((a, b) => b.saldo - a.saldo);
+        const bit = suoi.filter(w => w.p.tipo === 'bitcoin').sort((a, b) => ORDINE_BTC.indexOf(b.p.strato) - ORDINE_BTC.indexOf(a.p.strato) || b.saldo - a.saldo);
+        const totF = fiat.reduce((t, w) => t + w.saldo, 0), totB = bit.reduce((t, w) => t + w.saldo, 0);
+        return (fiat.length ? gruppo(`${persona}/fiat`, '€', 'FIAT', fiat, euro(totF), '') : '')
+            + (bit.length ? gruppo(`${persona}/bitcoin`, '₿', 'Bitcoin', bit, btc(totB), st.prezzo ? `≈ ${euroTondo(Math.max(0, totB) * st.prezzo)}` : '') : '');
+    };
+    const perPersona = chi.length > 1;
+    const corpo = chi.map(persona => {
+        if (!perPersona) return blocco(persona);
+        const suoi = tutte.filter(w => w.p.persona === persona);
+        const tot = suoi.reduce((t, w) => t + (w.p.tipo === 'fiat' ? w.saldo : st.prezzo ? Math.max(0, w.saldo) * st.prezzo : 0), 0);
+        return `<div class="testa-persona"><b>👤 ${esc(persona)}</b><span>${euroTondo(tot)}</span></div>${blocco(persona)}`;
+    }).join('');
+    return `${corpo || '<p class="nota vuota">Nessun portafoglio.</p>'}
         <div class="affiancati" style="margin-top:0.6rem">
             <button class="bottone secondario" data-az="nuovo-portafoglio">+ Portafoglio</button>
             <button class="bottone secondario" data-az="trasferisci">⇄ Trasferisci</button>
@@ -2038,19 +2082,18 @@ function foglioPiramide(f) {
     const b = f.bozza;
     return `
         <h2>Personalizza la piramide<button class="icona" data-az="chiudi" aria-label="Chiudi">✕</button></h2>
-        <p class="nota">Gli obiettivi sono importi: il cold wallet prende tutto quello che resta.</p>
+        <p class="nota">Gli obiettivi sono importi: il cold wallet prende tutto quello che resta. Hot e Lightning uguali a quelli del profilo lasciano il profilo com'è.</p>
         <div class="griglia2">
             <div class="campo"><label>🔥 Hot wallet</label><div class="con-unita"><input data-campo="hot" inputmode="decimal" value="${esc(b.hot)}"><span>%</span></div>
                 <small class="aiuto">al massimo ${HOT_MAX}%: sono fondi esposti</small></div>
             <div class="campo"><label>⚡ Lightning</label><div class="con-unita"><span>€</span><input data-campo="ln" inputmode="numeric" value="${esc(b.ln)}"></div>
                 <small class="aiuto">al massimo ${euroTondo(LN_MAX)}: i canali</small></div>
         </div>
-        <div class="campo"><label>Mesi di spese in euro</label>
-            <div class="chips">${[1, 2, 3, 6, 12].map(m => `<button type="button" class="chip${Number(b.mesi) === m ? ' attivo' : ''}" data-az="mesi-cuscinetto" data-val="${m}">${m}</button>`).join('')}</div>
+        <div class="campo"><label>€ Cuscinetto in euro${S.persona ? ` di ${esc(S.persona)}` : ''}</label><div class="con-unita"><span>€</span><input data-campo="cuscinetto" inputmode="numeric" value="${esc(b.cuscinetto || '')}" placeholder="es. 5000"></div>
+            <small class="aiuto">quanti euro tenere da parte; vuoto = gli euro restano come sono</small>
             <div class="chips">
                 <button type="button" class="chip${!b.fiatMax ? ' attivo' : ''}" data-az="fiat-max" data-val="">Almeno, come cuscinetto</button>
-                <button type="button" class="chip${b.fiatMax ? ' attivo' : ''}" data-az="fiat-max" data-val="1">Al massimo</button></div>
-            <p class="nota">Spesa media degli ultimi 12 mesi: ${euroTondo(medieMensili().spesa)} (senza acquisti di bitcoin e giroconti).</p></div>
+                <button type="button" class="chip${b.fiatMax ? ' attivo' : ''}" data-az="fiat-max" data-val="1">Al massimo</button></div></div>
         ${f.errore ? `<p class="errore">${esc(f.errore)}</p>` : ''}
         <button class="bottone btc" data-az="salva-piramide">Salva</button>
     `;
@@ -2126,7 +2169,7 @@ function foglioInfoSetup(f) {
         <div class="numeri-setup">
             <div><small>🔥 Hot</small><b>${x.hot}%</b></div>
             <div><small>⚡ Lightning</small><b>${x.ln ? `fino a ${euroTondo(x.ln)}` : '—'}</b></div>
-            <div><small>€ Euro</small><b>${x.soloFiat ? 'tutto' : `${x.fiatMax ? 'max ' : ''}${fmtMesi(x.mesi)}`}</b></div>
+            <div><small>€ Euro</small><b>${x.soloFiat ? 'tutto' : `${x.fiatMax ? 'al massimo' : 'almeno'} il cuscinetto`}</b></div>
         </div>` : ''}
         ${approfondisci(...(x.articoli || []), 'profili')}
         <div class="avviso-finanza"><b>!</b><span>${NON_CONSIGLIO} Nessuno ti dice cosa comprare o vendere: l’app mostra solo come starebbero i tuoi fondi con questo schema.</span></div>
@@ -2164,6 +2207,7 @@ function foglioConto(f) {
             <b>${STRATI[k].icona}</b><span>${STRATI[k].nome}<small>${esc(STRATI[k].uso)} · es. ${esc(STRATI[k].esempi)}</small></span></button>`).join('')}` : ''}
         ${f.errore ? `<p class="errore">${esc(f.errore)}</p>` : ''}
         <p class="nota">Si salva in <code>${esc(p.cartella)}/portafoglio.json</code>; la cartella resta quella.</p>
+        <button class="bottone pericolo" data-az="elimina-portafoglio" style="margin-top:1rem">🗑 Elimina il portafoglio</button>
     `;
 }
 
@@ -2230,6 +2274,9 @@ function foglioMenu() {
 function foglioImpostazioni() {
     return `
         <h2>Impostazioni<button class="icona" data-az="chiudi" aria-label="Chiudi">✕</button></h2>
+        ${persone().length > 1 ? `<div class="campo"><label>Vista</label>
+            <div class="chips">${['', ...persone()].map(p => `<button class="chip${pref.vista === p ? ' attivo' : ''}" data-az="vista" data-val="${esc(p)}">${p ? esc(p) : 'Tutti'}</button>`).join('')}</div>
+            <p class="nota">Di chi sono i fondi, la piramide e i movimenti che vedi.</p></div>` : ''}
         <div class="campo"><label>Chi sei</label>${chips('io', persone(), pref.io)}</div>
         <div class="campo"><label>Unità bitcoin</label>
             <div class="chips">
@@ -2472,10 +2519,36 @@ function analizzaImport(dati, valuta) {
     return { righe: buone, scartate: lette.length - buone.length, usate };
 }
 
-function chiave(m) {
-    return m.tipo === 'fiat'
-        ? ['F', m.data, m.importo.toFixed(2), m.persona, m.conto, m.descrizione].join('|')
-        : ['B', m.data, m.bitcoin.toFixed(8), m.euro.toFixed(2), m.persona].join('|');
+const IMPORT_GIORNI = 4;
+const giorniTra = (a, b) => Math.abs(Date.parse(`${a}T12:00:00Z`) - Date.parse(`${b}T12:00:00Z`)) / 864e5;
+
+// Upsert: each row of the file is matched to one already in the wallet with the same amount, on the same day
+// first and then within a few days, because the bank moves a card payment from the day it was made to the
+// day it was booked and renames it once settled. Matching on the description too made those into doubles.
+function abbinaImport(nuovi, esistenti) {
+    const valore = m => (m.tipo === 'fiat' ? m.importo.toFixed(2) : m.bitcoin.toFixed(8));
+    // Between doubles on the same day the one already filed is kept, then the one with the bank's own words.
+    const peso = (x, n) => (x.tipologia && !daClassificare(x) ? 2 : 0) + (stesso(x.descrizione, n.descrizione) ? 1 : 0);
+    const liberi = new Set(esistenti), coppie = new Map();
+    for (const passo of [0, IMPORT_GIORNI]) {
+        for (const n of nuovi) {
+            if (coppie.has(n)) continue;
+            const e = [...liberi].filter(x => valore(x) === valore(n) && giorniTra(x.data, n.data) <= passo)
+                .sort((a, b) => giorniTra(a.data, n.data) - giorniTra(b.data, n.data) || peso(b, n) - peso(a, n))[0];
+            if (e) { liberi.delete(e); coppie.set(n, e); }
+        }
+    }
+    return coppie;
+}
+
+// What is already there wins, except the date, where the bank is right: a description typed by hand and a
+// category already chosen stay.
+function unisciImport(vecchio, n) {
+    const classificato = vecchio.tipologia && !daClassificare(vecchio);
+    return { ...vecchio, data: n.data, descrizione: vecchio.descrizione || n.descrizione,
+        tipologia: classificato ? vecchio.tipologia : n.tipologia || vecchio.tipologia,
+        categoria: classificato ? vecchio.categoria : n.categoria || vecchio.categoria,
+        euro: vecchio.euro || n.euro, prezzo: vecchio.prezzo ?? n.prezzo };
 }
 
 function movimentiDaImport(f) {
@@ -2497,18 +2570,17 @@ function movimentiDaImport(f) {
         return { tipo, id: nuovoId(), data: x.data, persona: f.persona.trim(), conto: f.conto.trim(), importo: 0, tipologia: '', categoria: '',
             descrizione: x.descr, euro: eur, bitcoin: x.q, prezzo: eur && x.q ? Math.abs(eur / x.q) : null };
     });
-    // Imported again, an export adds only what is not there yet (counting repeats).
-    const presenti = new Map();
-    for (const m of tutti(tipo).filter(m => stesso(m.conto, f.conto) && stesso(m.persona, f.persona))) {
-        const k = chiave({ ...m, conto: f.conto.trim(), persona: f.persona.trim() });
-        presenti.set(k, (presenti.get(k) || 0) + 1);
-    }
-    const daAggiungere = nuovi.filter(m => {
-        const n = presenti.get(chiave(m)) || 0;
-        if (n > 0) { presenti.set(chiave(m), n - 1); return false; }
-        return true;
-    });
-    return { tipo, valuta, analisi: a, daAggiungere, gia: nuovi.length - daAggiungere.length };
+    const esistenti = tutti(tipo).filter(m => stesso(m.conto, f.conto) && stesso(m.persona, f.persona));
+    const coppie = abbinaImport(nuovi, esistenti);
+    const daAggiungere = nuovi.filter(m => !coppie.has(m));
+    const daAggiornare = [...coppie].map(([n, vecchio]) => ({ vecchio, nuovo: unisciImport(vecchio, n) }))
+        .filter(({ vecchio, nuovo }) => ['data', 'descrizione', 'tipologia', 'categoria', 'euro'].some(k => vecchio[k] !== nuovo[k]));
+    // Rows of the same wallet inside the file's dates that the file does not have: doubles of earlier imports,
+    // or movements typed by hand that never reached the bank. They are the difference in the balance.
+    const date = nuovi.map(m => m.data).sort();
+    const abbinati = new Set(coppie.values());
+    const soloApp = date.length ? esistenti.filter(m => !abbinati.has(m) && m.data >= date[0] && m.data <= date.at(-1)).sort((x, y) => x.data.localeCompare(y.data)) : [];
+    return { tipo, valuta, analisi: a, daAggiungere, daAggiornare, soloApp, gia: coppie.size };
 }
 
 function foglioImporta(f) {
@@ -2518,14 +2590,22 @@ function foglioImporta(f) {
     if (f.testo != null && f.conto.trim() && f.persona.trim()) {
         try {
             esito = movimentiDaImport(f);
-            const r = esito.daAggiungere;
+            const r = esito.daAggiungere, fmt = x => (esito.tipo === 'fiat' ? euro(x) : btc(x)), q = m => (esito.tipo === 'fiat' ? m.importo : m.bitcoin);
             const date = r.map(m => m.data).sort();
-            const tot = r.reduce((s, m) => s + (esito.tipo === 'fiat' ? m.importo : m.bitcoin), 0);
+            const tot = r.reduce((s, m) => s + q(m), 0), totSolo = esito.soloApp.reduce((s, m) => s + q(m), 0);
+            const gg = d => new Date(`${d}T12:00:00`).toLocaleDateString('it-IT', { day: 'numeric', month: 'short' });
             anteprima = `<div class="scheda" style="margin-bottom:0.75rem">
                 <small>${esc(f.nomeFile || 'File')}</small>
-                <strong>${r.length} movimenti nuovi</strong>
-                <p class="nota" style="margin:0.3rem 0 0">${date.length ? `dal ${new Date(`${date[0]}T12:00:00`).toLocaleDateString('it-IT')} al ${new Date(`${date.at(-1)}T12:00:00`).toLocaleDateString('it-IT')} · totale ${esito.tipo === 'fiat' ? euro(tot) : btc(tot)}<br>` : ''}${esito.gia ? `${esito.gia} già presenti, ` : ''}${esito.analisi.scartate ? `${esito.analisi.scartate} righe illeggibili, ` : ''}colonne: ${esc(esito.analisi.usate.join(', '))}</p>
-            </div>`;
+                <strong>${r.length} nuovi · ${esito.daAggiornare.length} da aggiornare</strong>
+                <p class="nota" style="margin:0.3rem 0 0">${date.length ? `nuovi dal ${new Date(`${date[0]}T12:00:00`).toLocaleDateString('it-IT')} al ${new Date(`${date.at(-1)}T12:00:00`).toLocaleDateString('it-IT')}, totale ${fmt(tot)}<br>` : ''}${esito.gia ? `${esito.gia} già presenti (stesso importo, data entro ${IMPORT_GIORNI} giorni): ${esito.daAggiornare.length ? `${esito.daAggiornare.length} prendono la data della banca, categoria e descrizione restano` : 'nulla da cambiare'}<br>` : ''}${esito.analisi.scartate ? `${esito.analisi.scartate} righe illeggibili, ` : ''}colonne: ${esc(esito.analisi.usate.join(', '))}</p>
+            </div>
+            ${esito.soloApp.length ? `<div class="scheda" style="margin-bottom:0.75rem">
+                <small>Nell'app ma non nel file, nello stesso periodo</small>
+                <strong>${esito.soloApp.length} ${esito.soloApp.length === 1 ? 'movimento' : 'movimenti'} · ${fmt(totSolo)}</strong>
+                <p class="nota" style="margin:0.3rem 0 0">Sono la differenza col saldo della banca: doppioni di import vecchi o movimenti scritti a mano.</p>
+                <ul class="mosse">${esito.soloApp.slice(0, 15).map(m => `<li>${gg(m.data)} · <b>${fmt(q(m))}</b> ${esc(m.descrizione || m.tipologia)}</li>`).join('')}${esito.soloApp.length > 15 ? `<li>… e altri ${esito.soloApp.length - 15}</li>` : ''}</ul>
+                <button type="button" class="chip${f.togli ? ' attivo' : ''}" data-az="import-togli">${f.togli ? '✓ ' : ''}Eliminali con l'import</button>
+            </div>` : ''}`;
         } catch (e) {
             anteprima = `<p class="errore">${esc(e.message)}</p>`;
         }
@@ -2535,7 +2615,7 @@ function foglioImporta(f) {
     const conti = [...new Set([fonte.conto, ...nomiPortafogli(VALUTA[valutaConto], f.persona)].filter(Boolean))];
     return `
         <h2>Importa movimenti<button class="icona" data-az="chiudi" aria-label="Chiudi">✕</button></h2>
-        <p class="nota">Bozza: le colonne sono riconosciute dal nome e non le ho ancora provate su un export vero. Controlla l'anteprima prima di confermare.</p>
+        <p class="nota">Si può reimportare lo stesso export: i movimenti già presenti si aggiornano, solo i mancanti si aggiungono. Controlla l'anteprima prima di confermare.</p>
         <div class="campo"><label>Da dove</label>
             <div class="chips">${Object.entries(FONTI).map(([k, x]) => `<button class="chip${x.valuta === 'BTC' ? ' btc' : ''}${f.fonte === k ? ' attivo' : ''}" data-az="fonte" data-val="${k}">${esc(x.nome)}</button>`).join('')}</div>
             <p class="nota">${esc(fonte.nota)}</p>
@@ -2547,7 +2627,10 @@ function foglioImporta(f) {
         </div>
         <div class="campo"><label>File</label><input type="file" accept=".csv,.xlsx,.excel,text/csv,text/plain,text/comma-separated-values,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" data-file="import"></div>
         ${anteprima}
-        <button class="bottone${valutaConto === 'BTC' ? ' btc' : ''}" data-az="conferma-import" ${esito?.daAggiungere.length ? '' : 'disabled'}>${esito?.daAggiungere.length ? `Importa ${esito.daAggiungere.length} movimenti` : 'Importa'}</button>
+        ${(() => {
+            const n = esito ? esito.daAggiungere.length + esito.daAggiornare.length + (f.togli ? esito.soloApp.length : 0) : 0;
+            return `<button class="bottone${valutaConto === 'BTC' ? ' btc' : ''}" data-az="conferma-import" ${n ? '' : 'disabled'}>${n ? `Importa · ${esito.daAggiungere.length} nuovi, ${esito.daAggiornare.length} aggiornati${f.togli && esito.soloApp.length ? `, ${esito.soloApp.length} eliminati` : ''}` : esito ? 'Già tutto allineato' : 'Importa'}</button>`;
+        })()}
     `;
 }
 
@@ -2555,16 +2638,18 @@ function confermaImport() {
     const f = S.foglio;
     const fonte = FONTI[f.fonte];
     if (!trovaPortafoglio(f.persona, f.conto)) creaPortafoglio(f.persona, f.conto, fonte.valuta || 'EUR', fonte.rete);
-    const { daAggiungere } = movimentiDaImport(f);
+    const { daAggiungere, daAggiornare, soloApp } = movimentiDaImport(f);
     const p = trovaPortafoglio(f.persona, f.conto);
-    const perAnno = new Map();
-    for (const m of daAggiungere) perAnno.set(m.data.slice(0, 4), [...(perAnno.get(m.data.slice(0, 4)) || []), { ...m, conto: p.nome, persona: p.persona }]);
-    for (const [anno, nuovi] of perAnno) cambiaAnno(p, anno, r => [...r, ...nuovi]);
+    const via = new Set([...daAggiornare.map(x => x.vecchio.id), ...(f.togli ? soloApp.map(m => m.id) : [])]);
+    const scritti = [...daAggiungere, ...daAggiornare.map(x => x.nuovo)].map(m => ({ ...m, conto: p.nome, persona: p.persona }));
+    // A date moved across New Year takes the row out of one yearly file and into the other.
+    const anni = new Set([...scritti.map(m => m.data.slice(0, 4)), ...daAggiornare.map(x => x.vecchio.data.slice(0, 4)), ...(f.togli ? soloApp.map(m => m.data.slice(0, 4)) : [])]);
+    for (const anno of anni) cambiaAnno(p, anno, r => [...r.filter(x => !via.has(x.id)), ...scritti.filter(m => m.data.startsWith(anno))]);
     chiudiFoglio();
     S.conto = p.nome;
     S.persona = p.persona;
     S.tab = p.tipo === 'fiat' ? 'movimenti' : 'bitcoin';
-    avvisa(`${daAggiungere.length} movimenti importati in ${p.cartella}`);
+    avvisa(`${p.nome}: ${daAggiungere.length} nuovi, ${daAggiornare.length} aggiornati${f.togli && soloApp.length ? `, ${soloApp.length} eliminati` : ''}`);
 }
 
 // Keeps what has been typed when the sheet is drawn again (a chip tapped, the direction switched).
@@ -2636,6 +2721,19 @@ const azioni = {
     'vista-cat': v => { S.vistaCat = v; },
     cat: v => { S.catAperta = S.catAperta === v ? '' : v; },
     persona: v => { S.persona = v; },
+    vista: v => { pref.vista = v; S.persona = v; S.conto = ''; disegnaFoglio(); },
+    gruppo: v => { if (!S.aperti.delete(v)) S.aperti.add(v); },
+    'elimina-portafoglio': () => {
+        const f = S.foglio, p = trovaPortafoglio(f.persona, f.nome);
+        if (!p) return false;
+        const n = tutti(p.tipo).filter(m => m.persona === p.persona && m.conto === p.nome).length, saldo = saldoDi(p);
+        const avviso = `Eliminare ${p.nome} di ${p.persona}?${n ? `\n\nContiene ${n} movimenti, saldo ${p.tipo === 'fiat' ? euro(saldo) : btc(saldo)}: spariscono dai conti.` : ''}\n\nLa cartella finisce in .cestino nella cartella dei dati, da dove si può recuperare.`;
+        if (!confirm(avviso)) return false;
+        try { eliminaPortafoglio(p); } catch (e) { f.errore = e.message; disegnaFoglio(); return false; }
+        chiudiFoglio();
+        avvisa(`${p.nome} eliminato`);
+        return true;
+    },
     conto: v => { S.conto = v; },
     'bol-periodo': v => { S.bolPeriodo = v; S.bolScelto = ''; },
     'bol-tipo': v => { S.bolTipo = v; window.scrollTo(0, 0); },
@@ -2662,7 +2760,7 @@ const azioni = {
     strato: v => { S.strato = v; apriFoglio({ tipo: 'piano' }); return false; },
     'cfg-piramide': () => {
         const c = statoPiramide().cfg;
-        apriFoglio({ tipo: 'piramide', bozza: { hot: c.hot, ln: c.ln, mesi: c.mesi, fiatMax: c.fiatMax } });
+        apriFoglio({ tipo: 'piramide', bozza: { hot: c.hot, ln: c.ln, cuscinetto: c.cuscinetto || '', fiatMax: c.fiatMax } });
         return false;
     },
     'scegli-setup': () => { apriFoglio({ tipo: 'setup' }); return false; },
@@ -2680,7 +2778,6 @@ const azioni = {
     'esci-demo': () => { esciDemo(); chiudiFoglio(); avvisa('Demo chiusa'); },
     'tour-avanti': () => { avantiTour(); return false; },
     'tour-salta': () => { chiudiTour(); return false; },
-    'mesi-cuscinetto': v => { leggiBozza(); S.foglio.bozza.mesi = Number(v); disegnaFoglio(); return false; },
     'fiat-max': v => { leggiBozza(); S.foglio.bozza.fiatMax = !!v; disegnaFoglio(); return false; },
     'salva-piramide': () => {
         leggiBozza();
@@ -2688,9 +2785,17 @@ const azioni = {
         const hot = Number(String(b.hot).replace(',', '.')), ln = Number(String(b.ln).replace(',', '.'));
         if (!Number.isFinite(hot) || hot < 0 || hot > HOT_MAX) { f.errore = `L’hot wallet va da 0 a ${HOT_MAX}%`; disegnaFoglio(); return false; }
         if (!Number.isFinite(ln) || ln < 0 || ln > LN_MAX) { f.errore = `Lightning va da 0 a ${LN_MAX} €`; disegnaFoglio(); return false; }
-        try { salvaConfigPiramide({ setup: 'mio', hot, ln, mesi: b.mesi, fiatMax: !!b.fiatMax }); } catch (e) { f.errore = e.message; disegnaFoglio(); return false; }
+        const cuscinetto = String(b.cuscinetto).trim() ? numero(b.cuscinetto) : 0;
+        if (!Number.isFinite(cuscinetto) || cuscinetto < 0) { f.errore = 'Il cuscinetto è un importo in euro'; disegnaFoglio(); return false; }
+        const ora = statoPiramide().cfg;
+        // Only the cushion touched: the profile in use (or the automatic one) stays.
+        const aMano = hot !== ora.hot || ln !== ora.ln || !!b.fiatMax !== !!ora.fiatMax;
+        try {
+            if (aMano) salvaConfigPiramide({ setup: 'mio', hot, ln, fiatMax: !!b.fiatMax });
+            salvaCuscinetto(Math.round(cuscinetto));
+        } catch (e) { f.errore = e.message; disegnaFoglio(); return false; }
         chiudiFoglio();
-        avvisa('Piramide personalizzata');
+        avvisa(aMano ? 'Piramide personalizzata' : 'Cuscinetto salvato');
         return true;
     },
     'gestisci-conto': (v, el) => { apriFoglio({ tipo: 'conto', persona: el.dataset.persona, nome: v }); return false; },
@@ -2772,6 +2877,7 @@ const azioni = {
         disegnaFoglio();
         return false;
     },
+    'import-togli': () => { leggiBozza(); S.foglio.togli = !S.foglio.togli; disegnaFoglio(); return false; },
     'conferma-import': () => {
         try { confermaImport(); return true; } catch (e) { avvisa(e.message); return false; }
     },
@@ -2932,7 +3038,7 @@ document.addEventListener('change', e => {
 window.indietro = () => {
     if (tour) { chiudiTour(); return true; }
     if (S.foglio) { chiudiFoglio(); return true; }
-    if (pronto() && S.conto) { S.conto = ''; S.persona = ''; disegna(); return true; }
+    if (pronto() && S.conto) { S.conto = ''; S.persona = pref.vista; disegna(); return true; }
     if (pronto() && S.tab === 'bollette' && S.bolTipo) { S.bolTipo = ''; disegna(); return true; }
     if (pronto() && S.tab !== 'home') { S.tab = 'home'; disegna(); return true; }
     return false;

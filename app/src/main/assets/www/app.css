@@ -449,3 +449,15 @@ a.voce-menu { color: inherit; text-decoration: none; }
 .benvenuto > .bottone.secondario { margin-top: 0.75rem; }
 .chips.a-capo { flex-wrap: wrap; overflow: visible; }
 .pannello h2 + .collegamento { margin: -0.4rem 0 0.8rem; }
+
+/* Conti e wallet: persona → FIAT / Bitcoin → portafogli */
+.testa-persona { display: flex; justify-content: space-between; align-items: baseline; padding: 0.7rem 0 0.2rem; font-size: 0.9rem; color: var(--tenue); }
+.testa-persona:first-child { padding-top: 0.1rem; }
+.testa-persona b { color: var(--testo); }
+.testa-gruppo { width: 100%; display: flex; align-items: center; gap: 0.6rem; padding: 0.6rem 0; text-align: left; border-bottom: 1px solid var(--superficie-2); }
+.testa-gruppo .freccia { width: 1rem; color: var(--tenue); }
+.testa-gruppo .testo { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.testa-gruppo .testo small, .testa-gruppo .cifra small { color: var(--tenue); font-size: 0.74rem; }
+.testa-gruppo .cifra { display: flex; flex-direction: column; align-items: flex-end; white-space: nowrap; }
+.gruppo { padding-left: 1.2rem; border-bottom: 1px solid var(--superficie-2); }
+.gruppo .riga-conto:last-child { border-bottom: none; }
