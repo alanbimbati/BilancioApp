@@ -45,6 +45,18 @@ button { cursor: pointer; border: none; background: none; }
     background: rgba(239, 68, 68, 0.15); color: #fca5a5; font-size: 0.85rem;
 }
 
+button.conflitto { display: block; width: calc(100% - 2rem); text-align: left; }
+.conflitto.risolto { background: rgba(34, 197, 94, 0.12); color: #86efac; display: flex; align-items: center; gap: 0.5rem; }
+.conflitto.risolto button:first-child { flex: 1; text-align: left; color: inherit; }
+.conflitto.risolto button:last-child { padding: 0.25rem 0.5rem; color: inherit; }
+.pannello h3:has(+ .dubbio), .pannello h3:has(+ .errore) { margin: 1rem 0 0.5rem; }
+.dubbio { margin-bottom: 0.75rem; }
+.dubbio .nota { margin-bottom: 0.5rem; }
+.scelta { display: block; width: 100%; text-align: left; padding: 0.6rem 0.75rem; margin-top: 0.4rem; border-radius: 0.7rem; border: 1px solid var(--superficie-2); overflow-wrap: anywhere; }
+.scelta.attivo { border-color: var(--fiat); background: var(--superficie-2); }
+.scelta span { display: block; font-size: 0.85rem; }
+.scelta em { font-style: normal; color: var(--fiat); font-size: 0.72rem; margin-left: 0.4rem; }
+
 .navigatore { display: flex; align-items: center; justify-content: space-between; margin: 0.25rem 0 0.75rem; }
 .navigatore b { font-size: 1.05rem; text-transform: capitalize; }
 .navigatore button { width: 2.75rem; height: 2.75rem; border-radius: 50%; font-size: 1.4rem; color: var(--tenue); }

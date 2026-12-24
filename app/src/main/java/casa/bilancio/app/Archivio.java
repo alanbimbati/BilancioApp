@@ -18,6 +18,7 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.util.Arrays;
 
 /**
  * What the page may do on disk: list, read and write files under the one data folder the user picked,
@@ -130,6 +131,45 @@ public class Archivio {
         if (!cestino.isDirectory() && !cestino.mkdirs()) return "Non riesco a creare " + cestino;
         File dest = new File(cestino, relativo.replace('/', '_') + "_" + System.currentTimeMillis());
         return f.renameTo(dest) ? "" : "Non riesco a spostare " + relativo;
+    }
+
+    /** Copies a file byte for byte, replacing the destination in one step. Returns "" or the error. */
+    @JavascriptInterface
+    public String copia(String da, String a) {
+        File f = dentro(da), dest = dentro(a);
+        if (f == null || dest == null || !f.isFile()) return "Non trovo " + da;
+        try {
+            File dir = dest.getParentFile();
+            if (dir != null && !dir.isDirectory() && !dir.mkdirs()) return "Non riesco a creare " + dir;
+            byte[] dati = Files.readAllBytes(f.toPath());
+            File tmp = new File(dir, "." + dest.getName() + ".tmp");
+            try (FileOutputStream out = new FileOutputStream(tmp)) {
+                out.write(dati);
+                out.getFD().sync();
+            }
+            if (!tmp.renameTo(dest)) return "Non riesco a copiare " + da;
+            return Arrays.equals(dati, Files.readAllBytes(dest.toPath())) ? "" : "La copia di " + da + " non è uguale";
+        } catch (Exception e) {
+            return e.getMessage() == null ? e.toString() : e.getMessage();
+        }
+    }
+
+    /**
+     * The only way the page can delete a file: it must be a Syncthing conflict copy, and the backup must hold
+     * the same bytes right now. Returns "" or the error.
+     */
+    @JavascriptInterface
+    public String eliminaCopia(String relativo, String backup) {
+        File f = dentro(relativo), b = dentro(backup);
+        if (f == null || b == null || !f.isFile()) return "Non trovo " + relativo;
+        if (!f.getName().contains(".sync-conflict-") || !backup.startsWith(".cestino/")) return relativo + " non è una copia in conflitto";
+        try {
+            if (!b.isFile() || !Arrays.equals(Files.readAllBytes(f.toPath()), Files.readAllBytes(b.toPath()))) return "Manca il backup di " + relativo;
+            Files.delete(f.toPath());
+            return "";
+        } catch (Exception e) {
+            return e.getMessage() == null ? e.toString() : e.getMessage();
+        }
     }
 
     /** Returns "" when written, otherwise the error. Written beside the file and renamed over it, so Syncthing never sends half a year. */
