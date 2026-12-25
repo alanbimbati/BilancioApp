@@ -19,7 +19,9 @@ const MESI = ['gen', 'feb', 'mar', 'apr', 'mag', 'giu', 'lug', 'ago', 'set', 'ot
 const S = {
     portafogli: new Map(), // 'Alan/BBVA' -> { persona, nome, cartella, valuta, tipo }
     file: {},              // 'Alan/BBVA/2026.csv' -> { mtime, size, conto, persona, tipo, righe }
-    conflitti: [],
+    conflitti: [],         // { file: 'Alan/BBVA/2026.csv', copie: ['Alan/BBVA/2026.sync-conflict-….csv'] }
+    esitoConflitti: null,  // what the last automatic merge did, until dismissed
+    erroriConflitti: {},   // file -> why it could not be merged
     vecchioFormato: false,
     tab: 'home',
     strato: 'cold',
@@ -121,29 +123,7 @@ function avvisa(testo) {
     avvisa.t = setTimeout(() => { el.hidden = true; }, 3500);
 }
 
-// ---------- CSV, the same shape the web app writes ----------
-
-function righeCSV(testo, sep = ',') {
-    const righe = [];
-    let riga = [], campo = '', virgolette = false;
-    for (let i = 0; i < testo.length; i++) {
-        const c = testo[i];
-        if (virgolette) {
-            if (c === '"' && testo[i + 1] === '"') { campo += '"'; i++; }
-            else if (c === '"') virgolette = false;
-            else campo += c;
-        } else if (c === '"') virgolette = true;
-        else if (c === sep) { riga.push(campo); campo = ''; }
-        else if (c === '\n' || c === '\r') {
-            if (c === '\r' && testo[i + 1] === '\n') i++;
-            riga.push(campo); campo = '';
-            if (riga.length > 1 || riga[0] !== '') righe.push(riga);
-            riga = [];
-        } else campo += c;
-    }
-    if (campo !== '' || riga.length) { riga.push(campo); righe.push(riga); }
-    return righe;
-}
+// ---------- CSV, the same shape the web app writes (righeCSV and cella are in conflitti.js) ----------
 
 function daCSV(p, testo) {
     const [testa, ...corpo] = righeCSV((testo || '').replace(/^﻿/, ''));
@@ -159,11 +139,6 @@ function daCSV(p, testo) {
             prezzo: o.prezzo ? Number(o.prezzo) : null,
         };
     });
-}
-
-function cella(v) {
-    const s = v == null ? '' : String(v);
-    return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
 function aCSV(tipo, righe) {
@@ -314,10 +289,10 @@ function entraDemo(persona = DEMO_PERSONE[0].nome) {
 function esciDemo() {
     demo = null;
     A = ARCHIVIO;
-    Object.assign(S, { file: {}, persona: '', conto: '', tab: 'home', portafogli: new Map(), conflitti: [], vecchioFormato: false });
+    Object.assign(S, { file: {}, persona: '', conto: '', tab: 'home', portafogli: new Map(), conflitti: [], esitoConflitti: null, erroriConflitti: {}, vecchioFormato: false });
     S.persona = pref.vista;
     S.prezzo = leggiLocale('bilancio.prezzo', null);
-    if (A.permesso() && A.cartella()) carica();
+    if (A.permesso() && A.cartella()) caricaEUnisci();
     if (pronto()) aggiornaPrezzo();
 }
 
@@ -345,17 +320,28 @@ function elenco(sub) {
 }
 
 function carica() {
-    const conflitti = [];
+    const conflitti = new Map();
+    const segnaCopie = (cartella, figli) => {
+        for (const f of figli) {
+            // Names starting with a dot or a tilde are files Syncthing has not finished writing.
+            if (f.dir || /^[.~]/.test(f.nome) || !Conflitti.eCopia(f.nome)) continue;
+            const file = cartella + Conflitti.originale(f.nome);
+            (conflitti.get(file) || conflitti.set(file, { file, copie: [] }).get(file)).copie.push(cartella + f.nome);
+        }
+    };
     const portafogli = new Map();
     const presenti = new Set();
     const radice = elenco('');
+    segnaCopie('', radice);
     for (const d of radice) {
-        if (d.nome.includes('sync-conflict')) conflitti.push(d.nome);
         if (!d.dir || d.nome.startsWith('.')) continue;
-        for (const c of elenco(d.nome)) {
-            if (!c.dir) continue;
+        const cartelle = elenco(d.nome);
+        segnaCopie(`${d.nome}/`, cartelle);
+        for (const c of cartelle) {
+            if (!c.dir || c.nome.startsWith('.')) continue;
             const cartella = `${d.nome}/${c.nome}`;
             const figli = elenco(cartella);
+            segnaCopie(`${cartella}/`, figli);
             if (!figli.some(f => f.nome === 'portafoglio.json')) continue;
             let meta = {};
             try { meta = JSON.parse(A.leggi(`${cartella}/portafoglio.json`) || '{}'); } catch { meta = {}; }
@@ -366,7 +352,6 @@ function carica() {
             const p = { persona: d.nome, nome: meta.nome || c.nome, cartella, valuta, tipo: VALUTA[valuta], rete, strato, stratoScelto: rete === 'LN' || !!meta.custodia };
             portafogli.set(`${p.persona}/${p.nome}`, p);
             for (const f of figli) {
-                if (f.nome.includes('sync-conflict')) conflitti.push(`${cartella}/${f.nome}`);
                 if (!ANNO_CSV.test(f.nome)) continue;
                 const k = `${cartella}/${f.nome}`;
                 presenti.add(k);
@@ -378,9 +363,225 @@ function carica() {
     }
     for (const k of Object.keys(S.file)) if (!presenti.has(k)) delete S.file[k];
     S.portafogli = portafogli;
-    S.conflitti = conflitti;
+    // Same order on every device, so two phones merging the same copies write the same file.
+    S.conflitti = [...conflitti.values()].map(g => ({ ...g, copie: g.copie.sort() }));
+    ricordaFile(radice);
     // The layout before portfolios had their own folders; Syncthing may still be bringing the new one.
     S.vecchioFormato = !portafogli.size && radice.some(d => d.dir && (d.nome === 'fiat' || d.nome === 'bitcoin'));
+}
+
+// ---------- Syncthing conflicts: the merging is in conflitti.js, here are the files ----------
+
+const FILE_JSON = ['regole.json', 'ricorrenti.json', 'piramide.json'];
+
+function infoFile(k) {
+    const i = k.lastIndexOf('/');
+    return elenco(k.slice(0, Math.max(i, 0))).find(f => f.nome === k.slice(i + 1));
+}
+
+// Two versions alone cannot tell a row added on one side from a row deleted on the other. So the phone remembers,
+// for each file, what it held when it last came from another device (ids, at ts) and what was removed here (tolti).
+function ricordaFile(radice) {
+    const visti = leggiLocale('bilancio.visti', {});
+    const inConflitto = new Set(S.conflitti.map(g => g.file));
+    const file = [...Object.entries(S.file).map(([k, f]) => [k, f.mtime, f.size]),
+        ...radice.filter(f => FILE_JSON.includes(f.nome)).map(f => [f.nome, f.mtime, f.size])];
+    let nuovi = false;
+    for (const [k, m, s] of file) {
+        const v = visti[k];
+        if (inConflitto.has(k) || (v && v.m === m && v.s === s)) continue;
+        const ids = Conflitti.chiavi(k.split('/').pop(), A.leggi(k));
+        if (!ids) continue;
+        const ci = new Set(ids);
+        visti[k] = { m, s, ts: Date.now(), ids, tolti: (v?.tolti || []).filter(x => !ci.has(x)) };
+        nuovi = true;
+    }
+    if (nuovi) scriviLocale('bilancio.visti', visti);
+}
+
+// Every write of the app goes through here, so its own changes are not mistaken for another device's.
+function scriviFile(k, testo) {
+    const nome = k.split('/').pop();
+    const prima = Conflitti.chiavi(nome, A.leggi(k)) || [];
+    const errore = A.scrivi(k, testo);
+    if (errore) return errore;
+    const visti = leggiLocale('bilancio.visti', {}), dopo = Conflitti.chiavi(nome, testo), f = infoFile(k);
+    if (dopo && f) {
+        const ci = new Set(dopo), v = visti[k] || { ts: 0, ids: [], tolti: [] };
+        const tolti = [...new Set([...v.tolti, ...prima])].filter(x => !ci.has(x)).slice(-500);
+        visti[k] = { ...v, m: f.mtime, s: f.size, tolti };
+        scriviLocale('bilancio.visti', visti);
+    }
+    return '';
+}
+
+function caricaEUnisci() {
+    carica();
+    // Nothing in the folder is touched before the user has finished choosing it.
+    if (pronto()) risolviConflitti();
+}
+
+function storiaConflitti() {
+    return leggiLocale('bilancio.conflitti', []);
+}
+
+function pianoConflitto(g) {
+    const nome = g.file.split('/').pop(), cartella = g.file.slice(0, -nome.length - 1);
+    const copie = g.copie.map(percorso => ({ percorso, nome: percorso.split('/').pop(), testo: A.leggi(percorso) }));
+    const principale = infoFile(g.file) ? A.leggi(g.file) : null;
+    const base = { file: g.file, nome, copie, principale };
+    const intero = (titolo, perche, opzioni, suggerita) => ({ ...base, manuale: true, dubbi: [{ id: JSON.stringify(['file', g.file, titolo, copie.map(c => [c.nome, c.testo])]), titolo, perche, opzioni, suggerita }] });
+    if (!infoFile(g.file)) {
+        const recente = copie.reduce((a, c) => (Conflitti.quando(c.nome) > Conflitti.quando(a.nome) ? c : a));
+        return intero('Manca il file principale', 'C’è solo la copia in conflitto: il file è stato cancellato, oppure Syncthing non l’ha ancora portato. Se arriva dopo, l’app li unisce.',
+            [{ k: 'ripristina', etichetta: 'Usa la copia come file principale', copia: recente }, { k: 'lascia', etichetta: 'Aspetta: non toccare niente' }], 'ripristina');
+    }
+    const p = [...S.portafogli.values()].find(x => x.cartella === cartella);
+    const altrove = new Map();
+    for (const [k, f] of Object.entries(S.file)) if (k !== g.file) for (const riga of f.righe) altrove.set(riga.id, { file: k, riga });
+    const x = { ...base, noti: leggiLocale('bilancio.visti', {})[g.file], altrove, segno: p ? { persona: p.persona, conto: p.nome } : {} };
+    try {
+        return { ...x, ...Conflitti.unisci(x) };
+    } catch (e) {
+        return intero('Non si possono unire da soli', `Motivo: ${e.message}. Conviene aprirli dal PC e correggere il file; oppure scegli quale tenere, le altre versioni restano nel backup.`,
+            [{ k: 'lascia', etichetta: 'Non toccare niente' }, { k: 'principale', etichetta: 'Tieni la versione principale' },
+                ...copie.map((c, i) => ({ k: `copia${i}`, etichetta: `Tieni ${copie.length > 1 ? `la copia ${i + 1}` : 'la copia'}`, copia: c }))], 'lascia');
+    }
+}
+
+// Backup, write, read back, check, and only then delete. Any step that fails leaves the copies where they are.
+function risolviFile(g, scelte) {
+    let piano = pianoConflitto(g);
+    const { file, copie, principale } = piano;
+    const ok = errore => { if (errore) throw new Error(errore); };
+    const radice = `.cestino/conflitti/${new Date().toISOString().slice(0, 19).replace(/[T:]/g, '-')}-${nuovoId()}`;
+    const salva = k => ok(A.copia(k, `${radice}/${k}`));
+    const ferma = (k, testo) => { if (A.leggi(k) !== testo) throw new Error('i file stanno cambiando: riprovo alla prossima apertura'); };
+    const elimina = c => { ferma(c.percorso, c.testo); ok(A.eliminaCopia(c.percorso, `${radice}/${c.percorso}`)); };
+    const metti = c => {
+        ok(A.copia(`${radice}/${c.percorso}`, file));
+        if (A.leggi(file) !== A.leggi(c.percorso)) throw new Error('il file scritto non è uguale alla copia');
+    };
+    const esito = { file, copie: 0, aggiunte: [], backup: radice };
+
+    if (piano.manuale) {
+        const o = piano.dubbi[0].opzioni.find(x => x.k === scelte[piano.dubbi[0].id]);
+        if (!o || o.k === 'lascia') return null;
+        const via = o.k === 'ripristina' ? [o.copia] : copie;
+        if (o.k !== 'ripristina') salva(file);
+        via.forEach(c => salva(c.percorso));
+        if (o.copia) metti(o.copia);
+        via.forEach(elimina);
+        return { ...esito, copie: via.length };
+    }
+
+    piano = { ...piano, ...Conflitti.unisci({ ...piano, scelte }) };
+    // With doubts left only the safe part is written, and the copies stay until the last answer.
+    if (piano.dubbi.length && !piano.cambiato) return null;
+    if (piano.cambiato) salva(file);
+    if (!piano.dubbi.length) copie.forEach(c => salva(c.percorso));
+    ferma(file, principale);
+    copie.forEach(c => ferma(c.percorso, c.testo));
+    if (piano.cambiato) ok(scriviFile(file, piano.testo));
+    const scritto = A.leggi(file);
+    const manca = scritto !== piano.testo ? 'il file riletto non è quello scritto' : Conflitti.verifica({ ...piano, scritto });
+    if (manca) {
+        if (piano.cambiato) ok(A.copia(`${radice}/${file}`, file));
+        throw new Error(`verifica non riuscita, ${manca}`);
+    }
+    for (const { id, file: altro } of piano.sposta) {
+        const p = [...S.portafogli.values()].find(x => altro.startsWith(`${x.cartella}/`));
+        salva(altro);
+        cambiaAnno(p, altro.slice(-8, -4), r => r.filter(m => m.id !== id));
+    }
+    if (!piano.dubbi.length) copie.forEach(elimina);
+    return { ...esito, copie: piano.dubbi.length ? 0 : copie.length, aggiunte: piano.aggiunte.map(x => (x.nome ? x.nome : descriviRiga(x))) };
+}
+
+// scelte: { doubt id: option }. Returns how many copies are gone.
+function risolviConflitti(scelte = {}) {
+    const fatti = [];
+    S.erroriConflitti = {};
+    // Putting back a missing file leaves its other copies to be merged into it, hence more than one round.
+    for (let giro = 0, ancora = true; ancora && giro < 10; giro++) {
+        ancora = false;
+        for (const g of [...S.conflitti]) {
+            if (S.erroriConflitti[g.file]) continue;
+            try {
+                const x = risolviFile(g, scelte);
+                if (!x) continue;
+                fatti.push(x);
+                if (x.copie && x.copie < g.copie.length) ancora = true;
+            } catch (e) {
+                S.erroriConflitti[g.file] = e.message;
+            }
+        }
+        carica();
+    }
+    if (fatti.length) {
+        scriviLocale('bilancio.conflitti', [...fatti.map(x => ({ ...x, ts: Date.now() })), ...storiaConflitti()].slice(0, 20));
+        S.esitoConflitti = { copie: fatti.reduce((n, x) => n + x.copie, 0), aggiunte: fatti.reduce((n, x) => n + x.aggiunte.length, 0) };
+    }
+    return fatti.reduce((n, x) => n + x.copie, 0);
+}
+
+function descriviRiga(r) {
+    const soldi = [Number(r.importo ?? r.euro) ? euro(Number(r.importo) || Number(r.euro)) : '', Number(r.bitcoin) ? btc(Number(r.bitcoin)) : ''].filter(Boolean).join(' · ');
+    return [String(r.data || '').split('-').reverse().join('/'), soldi || '€ 0,00', r.descrizione].filter(Boolean).join(' · ');
+}
+
+function descriviFile(k) {
+    const [persona, conto, anno] = k.split('/');
+    if (anno) return anno === 'portafoglio.json' ? `${persona} · ${conto}` : `${persona} · ${conto} · ${anno.replace('.csv', '')}`;
+    return { 'regole.json': 'Regole delle categorie', 'ricorrenti.json': 'Pagamenti ricorrenti', 'piramide.json': 'Piramide dei fondi' }[k] || k;
+}
+
+function avvisoConflitti() {
+    const n = S.conflitti.length, e = S.esitoConflitti;
+    if (n) {
+        return `<button class="conflitto" data-az="conflitti">⚠ ${n === 1 ? 'Un file in conflitto' : `${n} file in conflitto`} da controllare: ${n === 1 ? 'c’è' : 'ci sono'} già un suggerimento.<br><small>Tocca per vedere e confermare</small></button>`;
+    }
+    if (!e) return '';
+    return `<div class="conflitto risolto"><button data-az="conflitti">✓ Conflitti di Syncthing risolti: ${e.aggiunte === 1 ? 'una voce recuperata' : `${e.aggiunte} voci recuperate`}, ${e.copie === 1 ? 'una copia eliminata' : `${e.copie} copie eliminate`}. <u>Dettagli</u></button><button data-az="conflitti-visti" aria-label="Chiudi">✕</button></div>`;
+}
+
+function contenutoScelta(o, d) {
+    if (o.valore !== undefined) {
+        const v = o.valore;
+        return v && typeof v === 'object' ? Object.entries(v).map(([k, x]) => `${k}: ${typeof x === 'object' ? JSON.stringify(x) : x}`).join(' · ') || 'vuoto' : String(v);
+    }
+    if (o.copia) return o.copia.nome;
+    if (!o.riga) return '';
+    // Under the usual line, the fields on which the versions disagree.
+    const righe = d.opzioni.map(x => x.riga).filter(Boolean);
+    const diversi = ['tipologia', 'categoria', 'prezzo', ...Object.keys(o.riga).filter(k => !['id', 'data', 'importo', 'euro', 'bitcoin', 'descrizione', 'tipologia', 'categoria', 'prezzo', 'persona', 'conto', 'tipo'].includes(k))]
+        .filter(k => new Set(righe.map(x => String(x[k] ?? ''))).size > 1);
+    return [descriviRiga(o.riga), ...diversi.map(k => `${k}: ${o.riga[k] || 'vuoto'}`)].join('\n');
+}
+
+function foglioConflitti(f) {
+    f.mostrati = [];
+    const blocchi = S.conflitti.map(g => {
+        const piano = pianoConflitto(g), errore = S.erroriConflitti[g.file];
+        return `<h3>${esc(descriviFile(g.file))}</h3>
+            ${errore ? `<p class="errore">Non ho cancellato niente: ${esc(errore)}.</p>` : ''}
+            ${piano.dubbi.map(d => {
+                const n = f.mostrati.push(d) - 1, scelta = f.scelte[d.id] || d.suggerita;
+                return `<div class="scheda dubbio"><b>${esc(d.titolo)}</b><p class="nota">${esc(d.perche)}</p>
+                    ${d.opzioni.map(o => `<button class="scelta${o.k === scelta ? ' attivo' : ''}" data-az="conflitto-scegli" data-n="${n}" data-val="${o.k}" aria-pressed="${o.k === scelta}"><b>${esc(o.etichetta)}</b>${o.k === d.suggerita ? '<em>suggerito</em>' : ''}
+                        ${contenutoScelta(o, d).split('\n').filter(Boolean).map(t => `<span>${esc(t)}</span>`).join('')}</button>`).join('')}</div>`;
+            }).join('')}`;
+    }).join('');
+    const storia = storiaConflitti();
+    return `
+        <h2>Conflitti<button class="icona" data-az="chiudi" aria-label="Chiudi">✕</button></h2>
+        ${S.conflitti.length ? `<p class="nota">Le voci sicure sono già unite. Qui sotto quelle dubbie, con la scelta suggerita già selezionata. Prima di cancellare le copie ne resta un backup.</p>
+            ${blocchi}
+            <button class="bottone" data-az="conflitto-applica">Applica le scelte</button>` : '<p class="nota">Nessun conflitto da controllare.</p>'}
+        ${storia.length ? `<h3>Già uniti</h3>${storia.map(x => `<div class="scheda dubbio"><b>${esc(descriviFile(x.file))}</b>
+            <p class="nota">${new Date(x.ts).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' })} · ${!x.copie ? 'copia tenuta, restavano dubbi' : x.copie === 1 ? 'una copia eliminata' : `${x.copie} copie eliminate`}<br>Backup: <code>${esc(x.backup)}</code></p>
+            ${x.aggiunte.length ? `<small>Voci recuperate</small>${x.aggiunte.map(t => `<div>${esc(t)}</div>`).join('')}` : ''}</div>`).join('')}` : ''}
+    `;
 }
 
 function tutti(tipo) {
@@ -420,7 +621,7 @@ function creaPortafoglio(persona, nome, valuta, strato) {
     const cn = nomeCartella(nome);
     if (!cp || !cn) throw new Error('Nome non valido');
     if (elenco(cp).some(d => stesso(d.nome, cn))) throw new Error(`C'è già una cartella ${cp}/${cn}`);
-    const errore = A.scrivi(`${cp}/${cn}/portafoglio.json`, JSON.stringify(metaPortafoglio(nome, valuta, strato), null, 2) + '\n');
+    const errore = scriviFile(`${cp}/${cn}/portafoglio.json`, JSON.stringify(metaPortafoglio(nome, valuta, strato), null, 2) + '\n');
     if (errore) throw new Error(errore);
     carica();
     return trovaPortafoglio(cp, nome);
@@ -430,7 +631,7 @@ function creaPortafoglio(persona, nome, valuta, strato) {
 function aggiornaMeta(p, cambia) {
     let meta = {};
     try { meta = JSON.parse(A.leggi(`${p.cartella}/portafoglio.json`) || '{}'); } catch { meta = {}; }
-    const errore = A.scrivi(`${p.cartella}/portafoglio.json`, JSON.stringify(cambia(meta), null, 2) + '\n');
+    const errore = scriviFile(`${p.cartella}/portafoglio.json`, JSON.stringify(cambia(meta), null, 2) + '\n');
     if (errore) throw new Error(errore);
     carica();
 }
@@ -501,7 +702,7 @@ function cambiaAnno(p, anno, cambia) {
     carica();
     const k = `${p.cartella}/${anno}.csv`;
     const righe = cambia([...(S.file[k]?.righe || [])]).map(m => ({ ...m, conto: p.nome, persona: p.persona }));
-    const errore = A.scrivi(k, aCSV(p.tipo, righe));
+    const errore = scriviFile(k, aCSV(p.tipo, righe));
     if (errore) throw new Error(errore);
     delete S.file[k];
     carica();
@@ -1259,14 +1460,14 @@ function configPiramide() {
 // The cushions survive a change of profile: they belong to the person, not to the scheme.
 function salvaConfigPiramide(c) {
     const { cuscinetti } = filePiramide();
-    const errore = A.scrivi(FILE_PIRAMIDE, JSON.stringify(cuscinetti ? { ...c, cuscinetti } : c, null, 2) + '\n');
+    const errore = scriviFile(FILE_PIRAMIDE, JSON.stringify(cuscinetti ? { ...c, cuscinetti } : c, null, 2) + '\n');
     if (errore) throw new Error(errore);
 }
 
 function salvaCuscinetto(euro) {
     const c = filePiramide();
     const cuscinetti = { ...(c.cuscinetti || {}), [S.persona || '*']: euro };
-    const errore = A.scrivi(FILE_PIRAMIDE, JSON.stringify({ ...c, cuscinetti }, null, 2) + '\n');
+    const errore = scriviFile(FILE_PIRAMIDE, JSON.stringify({ ...c, cuscinetti }, null, 2) + '\n');
     if (errore) throw new Error(errore);
 }
 
@@ -1683,7 +1884,7 @@ function cambiaMappaRicorrenti(k, cambia) {
     const m = mappaRicorrenti();
     const x = cambia({ ...(m[k] || {}) });
     if (Object.keys(x).length) m[k] = x; else delete m[k];
-    const errore = A.scrivi(FILE_RICORRENTI, JSON.stringify({ mappa: m }, null, 2) + '\n');
+    const errore = scriviFile(FILE_RICORRENTI, JSON.stringify({ mappa: m }, null, 2) + '\n');
     if (errore) throw new Error(errore);
 }
 
@@ -1893,7 +2094,7 @@ function guidaSync() {
         <div class="opzione"><b>📱 Solo sul telefono</b>
             <p>Funziona, ma se perdi o cambi il telefono perdi anche i dati.</p></div>
     </div>
-    <p class="nota come-sync">Con Syncthing: installalo sul telefono e sul PC, condividi la cartella <code>Documenti/Casa/Bilancio/dati</code> e sceglila qui. Usa l’app da un dispositivo alla volta.</p>
+    <p class="nota come-sync">Con Syncthing: installalo sul telefono e sul PC, condividi la cartella <code>Documenti/Casa/Bilancio/dati</code> e sceglila qui. Se due dispositivi cambiano lo stesso file, l’app unisce da sola le copie in conflitto e ti chiede solo i casi dubbi.</p>
     ${approfondisci('syncthing', 'backup', 'cloud')}`;
 }
 
@@ -2066,7 +2267,7 @@ function disegna() {
     app.innerHTML = `
         <header class="testata">${S.tab === 'bitcoin' || S.tab === 'fiat' || S.tab === 'bollette' ? '<button class="icona" data-az="tab" data-val="home" aria-label="Indietro">‹</button>' : '<button class="icona" data-az="menu" aria-label="Menu">☰</button>'}<h1>${TITOLI[S.tab]}</h1></header>
         ${demo ? '<div class="striscia-demo"><span>🎓 <b>Demo</b> · dati di esempio</span><button data-az="esci-demo">Esci</button></div>' : ''}
-        ${S.conflitti.length ? `<div class="conflitto">⚠ Syncthing ha creato copie in conflitto: i movimenti che contengono non si vedono qui. Uniscile a mano dal PC e cancellale.<br><small>${S.conflitti.map(esc).join(', ')}</small></div>` : ''}
+        ${avvisoConflitti()}
         ${S.vecchioFormato ? '<div class="conflitto">I dati in questa cartella sono ancora nel formato vecchio (fiat/ e bitcoin/). Aspetta che Syncthing porti le cartelle dei portafogli.</div>' : ''}
         <main class="contenuto">${viste[S.tab]()}</main>
         <nav class="nav">
@@ -2120,7 +2321,7 @@ function disegnaFoglio() {
     const f = S.foglio;
     const el = document.getElementById('foglio');
     if (!f) { el.innerHTML = ''; return; }
-    const fogli = { aggiungi: foglioAggiungi, piano: foglioPiano, setup: foglioSetup, infosetup: foglioInfoSetup, sync: foglioSync, piramide: foglioPiramide, conto: foglioConto, trasferisci: foglioTrasferisci, menu: foglioMenu, demo: foglioDemo, regole: foglioRegole, impostazioni: foglioImpostazioni, bitcoin: foglioBitcoin, fiat: foglioFiat, portafoglio: foglioPortafoglio, importa: foglioImporta, ricorrente: foglioRicorrente };
+    const fogli = { aggiungi: foglioAggiungi, piano: foglioPiano, setup: foglioSetup, infosetup: foglioInfoSetup, sync: foglioSync, piramide: foglioPiramide, conto: foglioConto, trasferisci: foglioTrasferisci, menu: foglioMenu, demo: foglioDemo, regole: foglioRegole, impostazioni: foglioImpostazioni, bitcoin: foglioBitcoin, fiat: foglioFiat, portafoglio: foglioPortafoglio, importa: foglioImporta, ricorrente: foglioRicorrente, conflitti: foglioConflitti };
     const forma = f.tipo === 'menu' ? 'pannello cassetto' : f.tipo === 'regole' ? 'pannello pieno' : 'pannello';
     el.innerHTML = `<div class="velo" data-az="chiudi"></div><div class="${forma}">${f.tipo === 'menu' ? '' : '<div class="maniglia"></div>'}${fogli[f.tipo](f)}</div>`;
 }
@@ -2440,6 +2641,7 @@ function foglioMenu() {
         ${demo ? '<button class="voce-menu" data-az="esci-demo"><b>🎓</b><span>Esci dalla demo<small>Torna ai tuoi dati</small></span></button>'
             : '<button class="voce-menu" data-az="demo"><b>🎓</b><span>Demo<small>Tre portafogli di esempio per imparare</small></span></button>'}
         <button class="voce-menu" data-az="sync"><b>🔄</b><span>Sincronizzazione e backup<small>Syncthing o cloud: dove stanno i dati</small></span></button>
+        ${S.conflitti.length || storiaConflitti().length ? `<button class="voce-menu" data-az="conflitti"><b>⑂</b><span>Conflitti di sincronizzazione<small>${S.conflitti.length ? `${S.conflitti.length} da controllare` : 'Risolti: cosa è stato unito'}</small></span></button>` : ''}
         <a class="voce-menu" href="${ORTIX}" target="_blank" rel="noopener"><b>📖</b><span>Articoli di Ortix<small>Piramide, wallet, Lightning, Syncthing</small></span></a>
         <button class="voce-menu" data-az="tutorial"><b>?</b><span>Tutorial<small>Il giro guidato dell’app</small></span></button>
         <button class="voce-menu" data-az="impostazioni"><b>⚙</b><span>Impostazioni</span></button>
@@ -2474,7 +2676,7 @@ function regole() {
 }
 
 function salvaRegole(lista) {
-    const errore = A.scrivi(REGOLE, JSON.stringify({ regole: lista }, null, 2) + '\n');
+    const errore = scriviFile(REGOLE, JSON.stringify({ regole: lista }, null, 2) + '\n');
     if (errore) throw new Error(errore);
 }
 
@@ -3177,13 +3379,23 @@ const azioni = {
         return true;
     },
     unita: v => { pref.unita = v; disegnaFoglio(); },
-    ricarica: () => { S.file = {}; carica(); aggiornaPrezzo(); if (S.foglio?.tipo === 'menu') chiudiFoglio(); else disegnaFoglio(); avvisa('File riletti'); },
+    conflitti: () => { apriFoglio({ tipo: 'conflitti', scelte: {} }); return false; },
+    'conflitti-visti': () => { S.esitoConflitti = null; },
+    'conflitto-scegli': (v, el) => { S.foglio.scelte[S.foglio.mostrati[el.dataset.n].id] = v; disegnaFoglio(); return false; },
+    'conflitto-applica': () => {
+        const f = S.foglio;
+        // Only what was on screen is decided: a doubt that turned up meanwhile is asked, not assumed.
+        const n = risolviConflitti(Object.fromEntries(f.mostrati.map(d => [d.id, f.scelte[d.id] || d.suggerita])));
+        avvisa(S.conflitti.length ? 'Resta qualcosa da controllare' : `Fatto: ${n === 1 ? 'una copia eliminata' : `${n} copie eliminate`}`);
+        if (S.conflitti.length) disegnaFoglio(); else { S.esitoConflitti = null; chiudiFoglio(); }
+    },
+    ricarica: () => { S.file = {}; caricaEUnisci(); aggiornaPrezzo(); if (S.foglio?.tipo === 'menu') chiudiFoglio(); else disegnaFoglio(); avvisa('File riletti'); },
     permesso: () => { A.chiediPermesso(); return false; },
     cartella: () => { A.scegliCartella(); return false; },
     io: v => { pref.io = v; },
     inizia: () => {
         scriviLocale('bilancio.avviato', true);
-        carica();
+        caricaEUnisci();
         aggiornaPrezzo();
         S.tab = 'home';
         if (!leggiLocale('bilancio.tour', false)) setTimeout(avviaTour, 300);
@@ -3292,12 +3504,12 @@ window.indietro = () => {
 };
 
 window.alRitorno = () => {
-    if (A.permesso() && A.cartella()) carica();
+    if (A.permesso() && A.cartella()) caricaEUnisci();
     if (pronto() && (!S.prezzo || Date.now() - S.prezzo.ts > 2 * 60 * 1000)) aggiornaPrezzo();
     // Back from the file picker the sheet is still the one the user is filling in.
     if (S.foglio?.tipo === 'importa') return;
     disegna();
-    if (S.foglio?.tipo === 'impostazioni') disegnaFoglio();
+    if (S.foglio?.tipo === 'impostazioni' || S.foglio?.tipo === 'conflitti') disegnaFoglio();
 };
 
 window.cartellaScelta = percorso => {
@@ -3309,12 +3521,14 @@ window.cartellaScelta = percorso => {
         || elenco(dentro(sub, d.nome)).some(c => c.dir && elenco(dentro(sub, `${d.nome}/${c.nome}`)).some(f => f.nome === 'portafoglio.json'))));
     if (!haPortafogli('') && elenco('').some(d => d.dir && d.nome === 'dati') && haPortafogli('dati')) A.impostaCartella(`${percorso}/dati`);
     S.file = {};
-    carica();
+    // What was remembered belongs to the other folder.
+    scriviLocale('bilancio.visti', {});
+    caricaEUnisci();
     disegna();
     if (S.foglio?.tipo === 'impostazioni') disegnaFoglio();
 };
 
-if (A.permesso() && A.cartella()) carica();
+if (A.permesso() && A.cartella()) caricaEUnisci();
 disegna();
 if (pronto()) aggiornaPrezzo();
 // Whoever updates from a version without the tutorial sees it once too.
