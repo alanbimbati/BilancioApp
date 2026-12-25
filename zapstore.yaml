@@ -2,12 +2,15 @@ repository: https://github.com/alanbimbati/BilancioApp
 pubkey: npub1s44nhkgms8s8x5h6n6pcrjmzsp26mrvhur8thhhdulzjag2c6lds5c8fwh
 release_source: https://github.com/alanbimbati/BilancioApp
 metadata_sources: []
+release_notes: ./zapstore/novita.md
 
 name: Bilancio
 summary: Personal budget built around the Ortix funds pyramid, euro and bitcoin
 description: |
   Bilancio keeps euro accounts and bitcoin wallets in plain CSV files in a folder you choose
   (sync it with Syncthing, no cloud, no account).
+  When two devices change the same file, Syncthing's conflict copies are merged on their own, with a backup;
+  the app asks only about the doubtful entries.
 
   The home screen draws your **funds pyramid** from the real amounts: Lightning at the tip,
   hot wallet, cold wallet and euro, each floor as big as its share of your wealth.
