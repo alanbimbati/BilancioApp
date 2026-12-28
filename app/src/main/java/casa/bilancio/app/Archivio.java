@@ -28,6 +28,7 @@ import java.util.Arrays;
 public class Archivio {
 
     static final int SCEGLI_CARTELLA = 41;
+    static final int SCEGLI_CARTELLA_SPESA = 43;
 
     private final Activity activity;
     private final SharedPreferences prefs;
@@ -75,6 +76,77 @@ public class Archivio {
         prefs.edit().putString("cartella", percorso).apply();
     }
 
+    // ---------- the shopping list: inside the data folder, or in one of its own so it can be shared alone ----------
+
+    @JavascriptInterface
+    public String spesaCartellaScelta() {
+        return prefs.getString("cartellaSpesa", "");
+    }
+
+    @JavascriptInterface
+    public String spesaCartella() {
+        String scelta = spesaCartellaScelta();
+        if (!scelta.isEmpty()) return scelta;
+        return cartella().isEmpty() ? "" : cartella() + "/Spesa";
+    }
+
+    @JavascriptInterface
+    public void scegliCartellaSpesa() {
+        activity.runOnUiThread(() ->
+                activity.startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), SCEGLI_CARTELLA_SPESA));
+    }
+
+    /** "" goes back inside the data folder. */
+    @JavascriptInterface
+    public void impostaCartellaSpesa(String percorso) {
+        // "Spesa" inside Ortix's folder is made here; a picked folder exists already, and a vanished one stays so.
+        File dir = new File(percorso);
+        File sopra = dir.getParentFile();
+        if (sopra != null && sopra.isDirectory()) dir.mkdir();
+        prefs.edit().putString("cartellaSpesa", percorso).apply();
+    }
+
+    private static boolean nomeSpesa(String nome) {
+        return nome.matches("spesa-[a-z0-9]+(\\.sync-conflict-[A-Za-z0-9-]+)?\\.json");
+    }
+
+    /** The list's files, or null when the folder cannot be read. A list never written yet is empty, not broken. */
+    @JavascriptInterface
+    public String spesaElenco() {
+        String base = spesaCartella();
+        if (base.isEmpty()) return null;
+        File dir = new File(base);
+        String[] nomi = dir.list();
+        if (nomi == null) return !dir.exists() && spesaCartellaScelta().isEmpty() && new File(cartella()).isDirectory() ? "[]" : null;
+        JSONArray out = new JSONArray();
+        for (String n : nomi) if (nomeSpesa(n)) out.put(n);
+        return out.toString();
+    }
+
+    @JavascriptInterface
+    public String spesaLeggi(String nome) {
+        return nomeSpesa(nome) ? leggiFile(new File(spesaCartella(), nome)) : null;
+    }
+
+    @JavascriptInterface
+    public String spesaScrivi(String nome, String testo) {
+        // A chosen folder that has vanished is reported, not recreated where nothing syncs it.
+        File dir = new File(spesaCartella());
+        File radice = spesaCartellaScelta().isEmpty() ? new File(cartella()) : dir;
+        if (!nomeSpesa(nome) || spesaCartella().isEmpty() || !radice.isDirectory()) return "La cartella della spesa non c'è";
+        return scriviSu(new File(dir, nome), testo);
+    }
+
+    @JavascriptInterface
+    public String centroStato() {
+        return CentroOrtix.stato(activity);
+    }
+
+    @JavascriptInterface
+    public boolean centroChiedi(String cosa) {
+        return CentroOrtix.chiedi(activity, cosa);
+    }
+
     /** The picker answers with a tree URI; the files are then reached by path, which "all files" access allows. */
     static String percorsoDa(Uri albero) {
         String id = DocumentsContract.getTreeDocumentId(albero);
@@ -114,7 +186,11 @@ public class Archivio {
     @JavascriptInterface
     public String leggi(String relativo) {
         File f = dentro(relativo);
-        if (f == null || !f.isFile()) return null;
+        return f == null ? null : leggiFile(f);
+    }
+
+    private static String leggiFile(File f) {
+        if (!f.isFile()) return null;
         try {
             return new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8);
         } catch (Exception e) {
@@ -177,6 +253,10 @@ public class Archivio {
     public String scrivi(String relativo, String testo) {
         File f = dentro(relativo);
         if (f == null) return "Cartella dati non impostata";
+        return scriviSu(f, testo);
+    }
+
+    private static String scriviSu(File f, String testo) {
         try {
             File dir = f.getParentFile();
             if (dir != null && !dir.isDirectory() && !dir.mkdirs()) return "Non riesco a creare " + dir;

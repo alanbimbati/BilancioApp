@@ -8,7 +8,7 @@ const vm = require('node:vm');
 
 const WWW = path.join(__dirname, '../app/src/main/assets/www');
 const sorgente = n => new vm.Script(fs.readFileSync(path.join(WWW, n), 'utf8'), { filename: n });
-const SCRIPT = [sorgente('conflitti.js'), sorgente('app.js')];
+const SCRIPT = ['conflitti.js', 'catalogo.js', 'spesa.js', 'app.js'].map(sorgente);
 
 const T = 'id,data,importo,persona,conto,tipologia,categoria,descrizione';
 const DIR = 'Anna/Banca';

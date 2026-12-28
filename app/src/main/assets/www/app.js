@@ -32,6 +32,8 @@ const S = {
     cerca: '',
     vistaCat: 'mese',
     catAperta: '',
+    spesaTesto: '',
+    spesaReparto: '',
     vistaMov: 'lista',
     calScala: 'mese',
     calSettimana: '',
@@ -271,6 +273,13 @@ function archivioDemo(fs) {
         leggi: k => fs[k] ?? null,
         scrivi(k, t) { fs[k] = t; mtime[k] = ++orologio; return ''; },
         cestina(dir) { for (const k of Object.keys(fs)) if (k.startsWith(`${dir}/`)) delete fs[k]; return ''; },
+        spesaCartella: () => 'Demo/Spesa',
+        spesaCartellaScelta: () => '',
+        spesaElenco: () => JSON.stringify(Object.keys(fs).filter(k => k.startsWith('Spesa/')).map(k => k.slice(6))),
+        spesaLeggi: n => fs[`Spesa/${n}`] ?? null,
+        spesaScrivi(n, t) { fs[`Spesa/${n}`] = t; return ''; },
+        scegliCartellaSpesa() { avvisa('Nella demo i dati sono di esempio: esci dalla demo per scegliere la tua cartella.'); },
+        impostaCartellaSpesa() {},
     };
 }
 
@@ -336,6 +345,8 @@ function carica() {
     for (const d of radice) {
         if (!d.dir || d.nome.startsWith('.')) continue;
         const cartelle = elenco(d.nome);
+        // The shopping list looks after its own copies (spesa.js); a person called Spesa has wallet folders in it.
+        if (d.nome === 'Spesa' && !cartelle.some(c => c.dir)) continue;
         segnaCopie(`${d.nome}/`, cartelle);
         for (const c of cartelle) {
             if (!c.dir || c.nome.startsWith('.')) continue;
@@ -2252,7 +2263,7 @@ function pronto() {
     return A.permesso() && A.cartella() && pref.io && leggiLocale('bilancio.avviato', false);
 }
 
-const TITOLI = { home: 'Bilancio', movimenti: 'Movimenti', bitcoin: 'Bitcoin', fiat: 'FIAT', bollette: 'Bollette' };
+const TITOLI = { home: 'Bilancio', movimenti: 'Movimenti', bitcoin: 'Bitcoin', fiat: 'FIAT', bollette: 'Bollette', spesa: 'Spesa' };
 
 function disegna() {
     const app = document.getElementById('app');
@@ -2261,9 +2272,10 @@ function disegna() {
         return;
     }
     if (!TITOLI[S.tab]) S.tab = 'home';
-    const viste = { home: vistaHome, movimenti: vistaMovimenti, bollette: vistaBollette, bitcoin: vistaBitcoin, fiat: vistaFiat };
+    const viste = { home: vistaHome, movimenti: vistaMovimenti, bollette: vistaBollette, bitcoin: vistaBitcoin, fiat: vistaFiat, spesa: vistaSpesa };
     const cerca = document.activeElement?.dataset?.campo === 'cerca';
     const posizione = cerca ? document.activeElement.selectionStart : null;
+    const scrivendo = document.activeElement?.dataset?.campo === 'spesa';
     app.innerHTML = `
         <header class="testata">${S.tab === 'bitcoin' || S.tab === 'fiat' || S.tab === 'bollette' ? '<button class="icona" data-az="tab" data-val="home" aria-label="Indietro">‹</button>' : '<button class="icona" data-az="menu" aria-label="Menu">☰</button>'}<h1>${TITOLI[S.tab]}</h1></header>
         ${demo ? '<div class="striscia-demo"><span>🎓 <b>Demo</b> · dati di esempio</span><button data-az="esci-demo">Esci</button></div>' : ''}
@@ -2273,8 +2285,10 @@ function disegna() {
         <nav class="nav">
             <button class="${S.tab === 'home' || S.tab === 'bitcoin' || S.tab === 'fiat' ? 'attivo' : ''}" data-az="tab" data-val="home"><b>△</b>Fondi</button>
             <button class="fab-centro" data-az="nuovo" aria-label="Aggiungi un movimento">+</button>
-            <button class="${S.tab === 'movimenti' ? 'attivo' : ''}" data-az="tab" data-val="movimenti"><b>☰</b>Movimenti</button>
+            <span class="nav-coppia"><button class="${S.tab === 'movimenti' ? 'attivo' : ''}" data-az="tab" data-val="movimenti"><b>☰</b>Movimenti</button>
+            <button class="${S.tab === 'spesa' ? 'attivo' : ''}" data-az="tab" data-val="spesa"><b>✓</b>Spesa</button></span>
         </nav>`;
+    if (scrivendo) app.querySelector('[data-campo=spesa]')?.focus({ preventScroll: true });
     if (cerca) {
         const el = app.querySelector('[data-campo=cerca]');
         el.focus();
@@ -2321,7 +2335,7 @@ function disegnaFoglio() {
     const f = S.foglio;
     const el = document.getElementById('foglio');
     if (!f) { el.innerHTML = ''; return; }
-    const fogli = { aggiungi: foglioAggiungi, piano: foglioPiano, setup: foglioSetup, infosetup: foglioInfoSetup, sync: foglioSync, piramide: foglioPiramide, conto: foglioConto, trasferisci: foglioTrasferisci, menu: foglioMenu, demo: foglioDemo, regole: foglioRegole, impostazioni: foglioImpostazioni, bitcoin: foglioBitcoin, fiat: foglioFiat, portafoglio: foglioPortafoglio, importa: foglioImporta, ricorrente: foglioRicorrente, conflitti: foglioConflitti };
+    const fogli = { aggiungi: foglioAggiungi, piano: foglioPiano, setup: foglioSetup, infosetup: foglioInfoSetup, sync: foglioSync, piramide: foglioPiramide, conto: foglioConto, trasferisci: foglioTrasferisci, menu: foglioMenu, demo: foglioDemo, regole: foglioRegole, impostazioni: foglioImpostazioni, bitcoin: foglioBitcoin, fiat: foglioFiat, portafoglio: foglioPortafoglio, importa: foglioImporta, ricorrente: foglioRicorrente, conflitti: foglioConflitti, voce: foglioVoce, spesasync: foglioSpesaSync };
     const forma = f.tipo === 'menu' ? 'pannello cassetto' : f.tipo === 'regole' ? 'pannello pieno' : 'pannello';
     el.innerHTML = `<div class="velo" data-az="chiudi"></div><div class="${forma}">${f.tipo === 'menu' ? '' : '<div class="maniglia"></div>'}${fogli[f.tipo](f)}</div>`;
 }
@@ -3111,6 +3125,7 @@ function salvaFoglio() {
 // ---------- events ----------
 
 const azioni = {
+    ...azioniSpesa,
     tab: v => { S.tab = v; window.scrollTo(0, 0); },
     mese: v => { S.mese = spostaMese(S.mese, Number(v)); S.calGiorno = ''; },
     'vista-mov': v => { S.vistaMov = v; },
@@ -3194,7 +3209,7 @@ const azioni = {
         window.scrollTo(0, 0);
     },
     prezzo: () => { aggiornaPrezzo(); avvisa('Aggiorno il prezzo…'); return false; },
-    nuovo: () => { apriFoglio({ tipo: S.tab === 'bitcoin' ? 'bitcoin' : S.tab === 'movimenti' ? 'fiat' : 'aggiungi' }); return false; },
+    nuovo: () => { if (S.tab === 'spesa') { window.scrollTo(0, 0); document.querySelector('[data-campo=spesa]')?.focus(); return false; } apriFoglio({ tipo: S.tab === 'bitcoin' ? 'bitcoin' : S.tab === 'movimenti' ? 'fiat' : 'aggiungi' }); return false; },
     'nuovo-tipo': v => { chiudiFoglio(); apriFoglio({ tipo: v }); return false; },
     vai: v => { chiudiFoglio(); S.tab = v; window.scrollTo(0, 0); },
     apri: (v, el) => { apriFoglio({ tipo: el.dataset.tipo, mov: trova(el.dataset.tipo, el.dataset.id) }); return false; },
@@ -3424,6 +3439,8 @@ document.addEventListener('input', e => {
     const campo = e.target.dataset?.campo;
     if (!campo) return;
     if (campo === 'cerca') { S.cerca = e.target.value; disegna(); return; }
+    // Only the suggestions change while typing: redrawing the field would move the keyboard's cursor.
+    if (campo === 'spesa') { S.spesaTesto = e.target.value; document.getElementById('suggerimenti').innerHTML = htmlSuggerimenti(); return; }
     if (campo === 'io' && !S.foglio) { pref.io = e.target.value.trim(); disegna(); return; }
     if (!S.foglio) return;
     if (S.foglio.tipo === 'fiat' && campo === 'descrizione') {
@@ -3493,7 +3510,23 @@ document.addEventListener('change', e => {
     }
 });
 
+document.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && e.target.dataset?.campo === 'spesa') { e.preventDefault(); if (aggiungiSpesa(S.spesaTesto)) disegna(); }
+});
+
+// Files may arrive while the list is open.
+if (typeof setInterval === 'function') setInterval(() => {
+    if (document.visibilityState === 'visible' && S.tab === 'spesa' && firmaSpesa(leggiSpesa()) !== S.spesaFirma) guardaSpesa();
+}, 4000);
+
 // Called by the activity.
+window.centroCambiato = () => guardaSpesa();
+window.cartellaSpesaScelta = percorso => {
+    if (!percorso) { avvisa('Questa cartella non si può usare: scegline una nella memoria del telefono.'); return; }
+    spostaSpesa(percorso);
+    disegna();
+    if (S.foglio?.tipo === 'spesasync') disegnaFoglio();
+};
 window.indietro = () => {
     if (tour) { chiudiTour(); return true; }
     if (S.foglio) { chiudiFoglio(); return true; }
@@ -3509,7 +3542,7 @@ window.alRitorno = () => {
     // Back from the file picker the sheet is still the one the user is filling in.
     if (S.foglio?.tipo === 'importa') return;
     disegna();
-    if (S.foglio?.tipo === 'impostazioni' || S.foglio?.tipo === 'conflitti') disegnaFoglio();
+    if (['impostazioni', 'conflitti', 'spesasync'].includes(S.foglio?.tipo)) disegnaFoglio();
 };
 
 window.cartellaScelta = percorso => {

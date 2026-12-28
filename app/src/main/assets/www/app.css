@@ -485,3 +485,29 @@ a.voce-menu { color: inherit; text-decoration: none; }
 .tendina-corpo { background: var(--superficie); border-radius: 0 0 0.8rem 0.8rem; padding: 0 0.6rem 0.6rem; margin-bottom: 0.75rem; }
 .riga-mese { width: 100%; display: flex; justify-content: space-between; align-items: center; padding: 0.8rem 0.9rem; margin-top: 0.75rem; border-radius: 0.8rem; background: var(--superficie); font-size: 0.9rem; }
 .riga-mese span:first-child { text-transform: capitalize; color: var(--tenue); }
+
+/* Shopping list, with the green the Ortix apps share */
+:root { --ortix: #8fd86e; }
+.nav-coppia { display: flex; min-width: 0; }
+.nav-coppia button { flex: 1; }
+.ico { width: 1.5rem; height: 1.5rem; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.ico .a { stroke: var(--ortix); }
+.stato-sync { display: block; width: 100%; text-align: left; font-size: 0.8rem; color: var(--tenue); padding: 0 0 0.6rem; }
+.stato-sync::before { content: '●'; margin-right: 0.4rem; color: var(--bordo); }
+.stato-sync.ok::before { color: var(--ortix); }
+.stato-sync.attesa::before { color: var(--btc); }
+.aggiungi-spesa { display: flex; gap: 0.5rem; margin-bottom: 0.5rem; }
+.campo.aggiungi-spesa button { width: 3rem; flex: none; border-radius: 0.7rem; background: var(--ortix); color: #0b2a06; font-size: 1.5rem; }
+#suggerimenti:not(:empty) { margin-bottom: 0.6rem; }
+#suggerimenti .chip, .presi .chip { display: inline-flex; align-items: center; gap: 0.35rem; }
+.reparto { font-size: 0.72rem; color: var(--tenue); text-transform: uppercase; letter-spacing: 0.05em; margin: 1rem 0 0.35rem; }
+.lista-spesa { list-style: none; }
+.lista-spesa li { display: flex; align-items: center; border-bottom: 1px solid var(--superficie-2); }
+.prendi { flex: 1; min-width: 0; display: flex; align-items: center; gap: 0.75rem; padding: 0.75rem 0; text-align: left; }
+.prendi span { overflow-wrap: anywhere; }
+.prendi i { width: 1.3rem; height: 1.3rem; flex: none; border: 2px solid var(--bordo); border-radius: 50%; }
+.prendi:active i { background: var(--entrata); border-color: var(--entrata); }
+.reparto-catalogo > button { display: flex; justify-content: space-between; width: 100%; padding: 0.65rem 0; border-bottom: 1px solid var(--superficie-2); text-align: left; }
+.catalogo { display: grid; grid-template-columns: 1fr 1fr; gap: 0.4rem; padding: 0.5rem 0; }
+.catalogo button { display: flex; align-items: center; gap: 0.5rem; padding: 0.55rem; border-radius: 0.7rem; background: var(--superficie); text-align: left; font-size: 0.88rem; min-width: 0; }
+.catalogo button.in-lista { box-shadow: inset 0 0 0 1px var(--ortix); }
