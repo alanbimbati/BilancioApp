@@ -401,15 +401,15 @@ p.avviso-finanza { display: block; }
 .tour-az { display: flex; align-items: center; gap: 14px; margin-top: 12px; }
 .tour-passo { font-size: 0.72rem; font-weight: 700; color: var(--tenue); }
 .tour-salta { margin-left: auto; color: var(--tenue); font-weight: 700; font-size: 0.8rem; text-decoration: underline; }
-.tour-avanti { padding: 0.55rem 1.3rem; border-radius: 0.7rem; background: var(--btc); color: #111; font-weight: 800; }
+.tour-avanti { padding: 0.55rem 1.3rem; border-radius: 0.7rem; background: var(--accento); color: var(--su-accento); font-weight: 800; }
 
 /* Bottom app bar with the centred action, Material style */
 .nav { overflow: visible; }
 .nav .fab-centro {
     justify-self: center; align-self: start; margin-top: -1.6rem; width: 3.9rem; height: 3.9rem; padding: 0;
     border-radius: 1.2rem; display: grid; place-items: center; font-size: 2.1rem; font-weight: 300; line-height: 1;
-    background: var(--btc); color: #111;
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3), 0 6px 16px rgba(245, 158, 11, 0.28);
+    background: var(--accento); color: var(--su-accento);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3), 0 6px 16px rgba(143, 216, 110, 0.28);
     transition: transform 0.12s;
 }
 .nav .fab-centro:active { transform: scale(0.94); }
