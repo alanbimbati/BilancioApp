@@ -12,13 +12,18 @@ import android.provider.Settings;
 import android.webkit.JavascriptInterface;
 
 import org.json.JSONArray;
+import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
+import java.util.Locale;
 
 /**
  * What the page may do on disk: list, read and write files under the one data folder the user picked,
@@ -71,23 +76,96 @@ public class Archivio {
                 activity.startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), SCEGLI_CARTELLA));
     }
 
+    /** "" when taken; otherwise why not: the finances must never end up around or inside the shared list. */
     @JavascriptInterface
-    public void impostaCartella(String percorso) {
+    public String impostaCartella(String percorso) {
+        String spesa = spesaCartellaScelta();
+        // <data>/Spesa is where 1.15 kept the list: it is taken, and the page offers to move the list out.
+        if (!spesa.isEmpty() && annidate(spesa, percorso) && !canonica(spesa).equals(canonica(percorso + "/Spesa"))) {
+            return "Questa cartella contiene la lista della spesa, o ci sta dentro: scegline un’altra.";
+        }
         prefs.edit().putString("cartella", percorso).apply();
+        return "";
     }
 
-    // ---------- the shopping list: inside the data folder, or in one of its own so it can be shared alone ----------
+    // ---------- the shopping list: a folder of its own, never around or inside the finances, so it can be shared alone ----------
 
     @JavascriptInterface
     public String spesaCartellaScelta() {
         return prefs.getString("cartellaSpesa", "");
     }
 
+    /** The chosen folder; else where 1.15 left a list, until it is moved; else the proposed one. */
     @JavascriptInterface
     public String spesaCartella() {
         String scelta = spesaCartellaScelta();
         if (!scelta.isEmpty()) return scelta;
-        return cartella().isEmpty() ? "" : cartella() + "/Spesa";
+        if (cartella().isEmpty()) return "";
+        String vecchia = cartella() + "/Spesa";
+        String[] nomi = new File(vecchia).list();
+        if (nomi != null) for (String n : nomi) if (nomeSpesa(n)) return vecchia;
+        return spesaProposta();
+    }
+
+    /** "" when no place on this phone is free of the finances: the person then picks one. */
+    @JavascriptInterface
+    public String spesaProposta() {
+        String memoria = Environment.getExternalStorageDirectory().getAbsolutePath();
+        for (String p : new String[]{memoria + "/Ortix/Spesa", memoria + "/Documents/Spesa Ortix"}) {
+            if (spesaNonVa(p).isEmpty()) return p;
+        }
+        return "";
+    }
+
+    /** Why a folder cannot be the shared list, "" when it can. */
+    @JavascriptInterface
+    public String spesaNonVa(String percorso) {
+        if (percorso.isEmpty()) return "Scegli una cartella per la spesa.";
+        for (String finanze : conFinanze()) {
+            if (annidate(percorso, finanze)) return "È insieme alle finanze: chi riceve la cartella le potrebbe vedere.";
+        }
+        String[] nomi = new File(percorso).list();
+        if (nomi != null) for (String n : nomi) {
+            if (!n.startsWith(".") && !n.startsWith("~") && !nomeSpesa(n)) {
+                return "In questa cartella ci sono altri file, che vedrebbe anche chi la riceve: scegline una vuota.";
+            }
+        }
+        return "";
+    }
+
+    /** The data folder, the folder Syncthing shares around it, and Ortix's folder for this app. */
+    private List<String> conFinanze() {
+        List<String> out = new ArrayList<>();
+        String dati = cartella();
+        if (!dati.isEmpty()) {
+            out.add(dati);
+            for (File f = new File(dati).getParentFile(); f != null; f = f.getParentFile()) {
+                if (new File(f, ".stfolder").exists()) out.add(f.getPath());
+            }
+        }
+        try {
+            String ortix = new JSONObject(CentroOrtix.stato(activity)).optString("percorso");
+            if (!ortix.isEmpty()) out.add(ortix);
+        } catch (JSONException ignored) {
+            // stato() always answers with JSON
+        }
+        return out;
+    }
+
+    // Android's shared storage does not tell upper from lower case.
+    private static String canonica(String percorso) {
+        File f = new File(percorso);
+        try {
+            f = f.getCanonicalFile();
+        } catch (IOException ignored) {
+            f = f.getAbsoluteFile();
+        }
+        return f.getPath().toLowerCase(Locale.ROOT);
+    }
+
+    private static boolean annidate(String a, String b) {
+        String x = canonica(a) + "/", y = canonica(b) + "/";
+        return x.startsWith(y) || y.startsWith(x);
     }
 
     @JavascriptInterface
@@ -96,13 +174,10 @@ public class Archivio {
                 activity.startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), SCEGLI_CARTELLA_SPESA));
     }
 
-    /** "" goes back inside the data folder. */
     @JavascriptInterface
     public void impostaCartellaSpesa(String percorso) {
-        // "Spesa" inside Ortix's folder is made here; a picked folder exists already, and a vanished one stays so.
-        File dir = new File(percorso);
-        File sopra = dir.getParentFile();
-        if (sopra != null && sopra.isDirectory()) dir.mkdir();
+        if (!spesaNonVa(percorso).isEmpty()) return;
+        new File(percorso).mkdirs();
         prefs.edit().putString("cartellaSpesa", percorso).apply();
     }
 
@@ -115,9 +190,16 @@ public class Archivio {
     public String spesaElenco() {
         String base = spesaCartella();
         if (base.isEmpty()) return null;
-        File dir = new File(base);
+        // A chosen folder that has vanished is reported; the proposed one is made on the first write.
+        if (spesaCartellaScelta().isEmpty()) return spesaElencoIn(base);
+        return new File(base).isDirectory() ? spesaElencoIn(base) : null;
+    }
+
+    @JavascriptInterface
+    public String spesaElencoIn(String percorso) {
+        File dir = new File(percorso);
         String[] nomi = dir.list();
-        if (nomi == null) return !dir.exists() && spesaCartellaScelta().isEmpty() && new File(cartella()).isDirectory() ? "[]" : null;
+        if (nomi == null) return dir.exists() ? null : "[]";
         JSONArray out = new JSONArray();
         for (String n : nomi) if (nomeSpesa(n)) out.put(n);
         return out.toString();
@@ -125,26 +207,43 @@ public class Archivio {
 
     @JavascriptInterface
     public String spesaLeggi(String nome) {
-        return nomeSpesa(nome) ? leggiFile(new File(spesaCartella(), nome)) : null;
+        return spesaLeggiIn(spesaCartella(), nome);
+    }
+
+    @JavascriptInterface
+    public String spesaLeggiIn(String percorso, String nome) {
+        return nomeSpesa(nome) ? leggiFile(new File(percorso, nome)) : null;
     }
 
     @JavascriptInterface
     public String spesaScrivi(String nome, String testo) {
-        // A chosen folder that has vanished is reported, not recreated where nothing syncs it.
-        File dir = new File(spesaCartella());
-        File radice = spesaCartellaScelta().isEmpty() ? new File(cartella()) : dir;
-        if (!nomeSpesa(nome) || spesaCartella().isEmpty() || !radice.isDirectory()) return "La cartella della spesa non c'è";
-        return scriviSu(new File(dir, nome), testo);
+        String base = spesaCartella();
+        File dir = new File(base);
+        boolean scelta = !spesaCartellaScelta().isEmpty();
+        if (!nomeSpesa(nome) || base.isEmpty() || (scelta && !dir.isDirectory())) return "La cartella della spesa non c'è";
+        String errore = scriviSu(new File(dir, nome), testo);
+        // Once used, the proposed folder stays the list's even if the data folder changes.
+        if (errore.isEmpty() && !scelta) impostaCartellaSpesa(base);
+        return errore;
+    }
+
+    /** Writes into the folder the list is moving to, which is checked first. Returns "" or the error. */
+    @JavascriptInterface
+    public String spesaScriviIn(String percorso, String nome, String testo) {
+        String no = spesaNonVa(percorso);
+        if (!no.isEmpty()) return no;
+        return nomeSpesa(nome) ? scriviSu(new File(percorso, nome), testo) : "Nome non valido";
+    }
+
+    /** Removes a list file left behind by a move; nothing but list files can be named. */
+    @JavascriptInterface
+    public boolean spesaRimuovi(String percorso, String nome) {
+        return nomeSpesa(nome) && new File(percorso, nome).delete();
     }
 
     @JavascriptInterface
     public String centroStato() {
         return CentroOrtix.stato(activity);
-    }
-
-    @JavascriptInterface
-    public boolean centroChiedi(String cosa) {
-        return CentroOrtix.chiedi(activity, cosa);
     }
 
     /** The picker answers with a tree URI; the files are then reached by path, which "all files" access allows. */

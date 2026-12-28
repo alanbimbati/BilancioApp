@@ -2,12 +2,10 @@ package casa.bilancio.app;
 
 import android.annotation.SuppressLint;
 import android.content.Intent;
-import android.database.ContentObserver;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
-import android.os.Looper;
 import android.os.SystemClock;
 import android.view.Gravity;
 import android.view.View;
@@ -50,13 +48,6 @@ public class MainActivity extends AppCompatActivity {
     private ValueCallback<Uri[]> sceltaFile;
     private boolean bloccato = true;
     private long usciti = 0;
-    private final ContentObserver centro = new ContentObserver(new Handler(Looper.getMainLooper())) {
-        @Override
-        public void onChange(boolean selfChange) {
-            web.evaluateJavascript("window.centroCambiato && window.centroCambiato()", null);
-        }
-    };
-
     @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -126,11 +117,6 @@ public class MainActivity extends AppCompatActivity {
         });
 
         web.addJavascriptInterface(new Archivio(this), "Archivio");
-        try {
-            getContentResolver().registerContentObserver(CentroOrtix.BASE, true, centro);
-        } catch (SecurityException ignored) {
-            // no Ortix here: the list asks for the state when it is opened
-        }
         web.loadUrl("https://appassets.androidplatform.net/assets/www/index.html");
     }
 
@@ -162,11 +148,6 @@ public class MainActivity extends AppCompatActivity {
                 .build());
     }
 
-    @Override
-    protected void onDestroy() {
-        getContentResolver().unregisterContentObserver(centro);
-        super.onDestroy();
-    }
 
     @Override
     protected void onStop() {

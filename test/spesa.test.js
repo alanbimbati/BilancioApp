@@ -12,7 +12,12 @@ const SCRIPT = ['conflitti.js', 'catalogo.js', 'spesa.js', 'app.js']
 
 /** A phone: `dati` is its data folder, `spesa` the folder of the list. */
 function telefono({ dati = {}, spesa = {}, centro = null, ora = 0 } = {}) {
-    const stato = { spesa, centro, scelta: '', cartelle: { '': spesa } };
+    // Folders as the bridge sees them: the data is /dati, the proposed list folder is beside it.
+    const PROPOSTA = '/mem/Ortix/Spesa', VECCHIA = '/dati/Spesa';
+    const stato = { centro, scelta: '', cartelle: { [PROPOSTA]: spesa }, get spesa() { return dir(attuale()); } };
+    const dir = p => (stato.cartelle[p] ||= {});
+    const attuale = () => stato.scelta || (Object.keys(dir(VECCHIA)).length ? VECCHIA : PROPOSTA);
+    const insieme = p => [ '/dati', centro?.percorso ].some(f => f && `${p}/`.startsWith(`${f}/`));
     const Archivio = {
         cartella: () => '/dati', permesso: () => true, impostaCartella() {},
         elenco(sub) {
@@ -26,12 +31,18 @@ function telefono({ dati = {}, spesa = {}, centro = null, ora = 0 } = {}) {
         },
         leggi: k => dati[k] ?? null,
         scrivi(k, t) { dati[k] = t; return ''; },
-        spesaCartella: () => stato.scelta || '/dati/Spesa',
+        spesaCartella: attuale,
         spesaCartellaScelta: () => stato.scelta,
+        spesaProposta: () => PROPOSTA,
+        spesaNonVa: p => (insieme(p) ? 'È insieme alle finanze.' : ''),
         spesaElenco: () => JSON.stringify(Object.keys(stato.spesa)),
+        spesaElencoIn: p => JSON.stringify(Object.keys(dir(p))),
         spesaLeggi: n => stato.spesa[n] ?? null,
+        spesaLeggiIn: (p, n) => dir(p)[n] ?? null,
         spesaScrivi(n, t) { stato.spesa[n] = t; return ''; },
-        impostaCartellaSpesa(p) { stato.scelta = p; stato.spesa = stato.cartelle[p] ||= {}; },
+        spesaScriviIn(p, n, t) { if (stato.guasto) return stato.guasto(p, n, t, dir(p)); dir(p)[n] = t; return ''; },
+        spesaRimuovi: (p, n) => delete dir(p)[n],
+        impostaCartellaSpesa(p) { if (!insieme(p)) stato.scelta = p; },
         centroStato: () => JSON.stringify(stato.centro),
     };
     const elementi = {};
@@ -216,27 +227,75 @@ test('cambiare cartella porta con sé la lista, senza doppioni', () => {
     const a = telefono();
     a.aggiungi('Pane'); a.aggiungi('Riso'); a.preso('Riso');
     a.js("spostaSpesa('/condivisa')");
-    a.js("spostaSpesa('')");
+    a.js("spostaSpesa('/mem/Ortix/Spesa')");
     a.js("spostaSpesa('/condivisa')");
     assert.deepEqual([a.da(), a.presi()], [['Pane'], ['Riso']]);
     assert.equal(Object.keys(a.stato.spesa).length, 1);
 });
 
-test('stato senza connessione: non dice mai “sincronizzata” se Ortix non lo conferma', () => {
-    const dire = (centro) => {
+test('la lista non può andare tra le finanze', () => {
+    const a = telefono();
+    a.aggiungi('Pane');
+    assert.match(a.js("spostaSpesa('/dati/Spesa')"), /finanze/);
+    assert.equal(a.js('A.spesaCartella()'), '/mem/Ortix/Spesa');
+});
+
+/** A phone as 1.15 left it: the list inside the finances, with its own file and one written by another phone. */
+function vecchio() {
+    const a = telefono(), altro = telefono();
+    a.aggiungi('Pane'); altro.aggiungi('Riso');
+    const mio = `spesa-${a.js('idDispositivo()')}.json`, suo = `spesa-${altro.js('idDispositivo()')}.json`;
+    a.stato.cartelle['/dati/Spesa'] = { [mio]: a.stato.spesa[mio], [suo]: altro.stato.spesa[suo] };
+    delete a.stato.cartelle['/mem/Ortix/Spesa'][mio];
+    return { a, altro, mio, suo };
+}
+
+test('spesa tra le finanze: resta dov’è e si propone di spostarla, senza farlo da soli', () => {
+    const { a, mio } = vecchio();
+    assert.match(a.schermo(), /cartella a parte/);
+    assert.deepEqual(a.da(), ['Pane', 'Riso']);
+    assert.ok(a.stato.cartelle['/dati/Spesa'][mio]);
+    assert.equal(a.stato.scelta, '');
+});
+
+test('spostamento: copia, verifica, poi toglie solo il proprio file', () => {
+    const { a, mio, suo } = vecchio();
+    assert.equal(a.js('spostaSpesa(A.spesaProposta())'), '');
+    assert.deepEqual(a.da(), ['Pane', 'Riso']);
+    assert.deepEqual(Object.keys(a.stato.spesa), [mio]);
+    assert.deepEqual(Object.keys(a.stato.cartelle['/dati/Spesa']), [suo]);
+    assert.doesNotMatch(a.schermo(), /cartella a parte\./);
+});
+
+test('spostamento non riuscito o copia diversa: non cambia cartella e non toglie niente', () => {
+    for (const guasto of [() => 'disco pieno', (p, n, t, d) => { d[n] = '{"versione":1,"voci":{}}'; return ''; }]) {
+        const { a, mio, suo } = vecchio();
+        a.stato.guasto = guasto;
+        assert.notEqual(a.js('spostaSpesa(A.spesaProposta())'), '');
+        assert.deepEqual(Object.keys(a.stato.cartelle['/dati/Spesa']), [mio, suo]);
+        assert.equal(a.stato.scelta, '');
+    }
+});
+
+test('quello che arriva ancora nel vecchio posto si unisce, una volta sola', () => {
+    const { a, altro, mio, suo } = vecchio();
+    a.js('spostaSpesa(A.spesaProposta())');
+    altro.aggiungi('Uova'); altro.preso('Riso');
+    a.stato.cartelle['/dati/Spesa'][suo] = altro.stato.spesa[suo];
+    a.js('assorbiSpesa()');
+    assert.deepEqual([a.da(), a.presi()], [['Pane', 'Uova'], ['Riso']]);
+    const scritto = a.stato.spesa[mio];
+    a.js('assorbiSpesa()');
+    assert.equal(a.stato.spesa[mio], scritto);
+    assert.deepEqual(Object.keys(a.stato.spesa), [mio]);
+});
+
+test('lo stato non dice mai “sincronizzata”: Ortix non guarda la cartella della spesa', () => {
+    for (const centro of [null, { disponibile: true, codice: 'aggiornata', spiegazione: 'Aggiornata', percorso: '/mem/Ortix/Bilancio' }]) {
         const a = telefono({ centro });
         a.aggiungi('Pane');
-        const html = a.schermo();
-        assert.match(html, /Pane/);
-        return html.match(/data-az="spesa-sync">([^<]*)</)[1];
-    };
-    assert.match(dire(null), /Salvata sul telefono/);
-    assert.match(dire({ disponibile: false }), /Salvata sul telefono/);
-    assert.match(dire({ disponibile: true, codice: 'non_assegnata' }), /non ha ancora una cartella/);
-    const c = codice => ({ disponibile: true, codice, spiegazione: 'Nessun dispositivo collegato', percorso: '/dati' });
-    assert.equal(dire(c('collegata')), 'Salvata sul telefono · Nessun dispositivo collegato');
-    assert.equal(dire({ ...c('aggiornata'), spiegazione: 'Aggiornata' }), 'Aggiornata');
-    assert.match(dire({ ...c('aggiornata'), percorso: '/altrove' }), /non è nella cartella/);
+        assert.match(a.schermo(), /data-az="spesa-sync">Salvata sul telefono · la porta altrove/);
+    }
 });
 
 test('i file della spesa non entrano nei conti e le copie di conflitto del bilancio non la toccano', () => {

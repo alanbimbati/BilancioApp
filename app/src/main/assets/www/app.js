@@ -278,6 +278,7 @@ function archivioDemo(fs) {
         spesaElenco: () => JSON.stringify(Object.keys(fs).filter(k => k.startsWith('Spesa/')).map(k => k.slice(6))),
         spesaLeggi: n => fs[`Spesa/${n}`] ?? null,
         spesaScrivi(n, t) { fs[`Spesa/${n}`] = t; return ''; },
+        spesaNonVa: () => '',
         scegliCartellaSpesa() { avvisa('Nella demo i dati sono di esempio: esci dalla demo per scegliere la tua cartella.'); },
         impostaCartellaSpesa() {},
     };
@@ -2105,7 +2106,7 @@ function guidaSync() {
         <div class="opzione"><b>📱 Solo sul telefono</b>
             <p>Funziona, ma se perdi o cambi il telefono perdi anche i dati.</p></div>
     </div>
-    <p class="nota come-sync">Con Syncthing: installalo sul telefono e sul PC, condividi la cartella <code>Documenti/Casa/Bilancio/dati</code> e sceglila qui. Questa cartella contiene le tue finanze: per dividere con qualcuno solo la spesa, usa una cartella a parte (da Spesa, toccando la scritta in alto). Se due dispositivi cambiano lo stesso file, l’app unisce da sola le copie in conflitto e ti chiede solo i casi dubbi.</p>
+    <p class="nota come-sync">Con Syncthing: installalo sul telefono e sul PC, condividi la cartella <code>Documenti/Casa/Bilancio/dati</code> e sceglila qui. Questa cartella contiene le tue finanze. La spesa sta in una cartella sua (da Spesa, toccando la scritta in alto): con gli altri dividi quella, non questa. Se due dispositivi cambiano lo stesso file, l’app unisce da sola le copie in conflitto e ti chiede solo i casi dubbi.</p>
     ${approfondisci('syncthing', 'backup', 'cloud')}`;
 }
 
@@ -2335,7 +2336,7 @@ function disegnaFoglio() {
     const f = S.foglio;
     const el = document.getElementById('foglio');
     if (!f) { el.innerHTML = ''; return; }
-    const fogli = { aggiungi: foglioAggiungi, piano: foglioPiano, setup: foglioSetup, infosetup: foglioInfoSetup, sync: foglioSync, piramide: foglioPiramide, conto: foglioConto, trasferisci: foglioTrasferisci, menu: foglioMenu, demo: foglioDemo, regole: foglioRegole, impostazioni: foglioImpostazioni, bitcoin: foglioBitcoin, fiat: foglioFiat, portafoglio: foglioPortafoglio, importa: foglioImporta, ricorrente: foglioRicorrente, conflitti: foglioConflitti, voce: foglioVoce, spesasync: foglioSpesaSync };
+    const fogli = { aggiungi: foglioAggiungi, piano: foglioPiano, setup: foglioSetup, infosetup: foglioInfoSetup, sync: foglioSync, piramide: foglioPiramide, conto: foglioConto, trasferisci: foglioTrasferisci, menu: foglioMenu, demo: foglioDemo, regole: foglioRegole, impostazioni: foglioImpostazioni, bitcoin: foglioBitcoin, fiat: foglioFiat, portafoglio: foglioPortafoglio, importa: foglioImporta, ricorrente: foglioRicorrente, conflitti: foglioConflitti, voce: foglioVoce, spesasync: foglioSpesaSync, spesasposta: foglioSpesaSposta };
     const forma = f.tipo === 'menu' ? 'pannello cassetto' : f.tipo === 'regole' ? 'pannello pieno' : 'pannello';
     el.innerHTML = `<div class="velo" data-az="chiudi"></div><div class="${forma}">${f.tipo === 'menu' ? '' : '<div class="maniglia"></div>'}${fogli[f.tipo](f)}</div>`;
 }
@@ -3516,14 +3517,17 @@ document.addEventListener('keydown', e => {
 
 // Files may arrive while the list is open.
 if (typeof setInterval === 'function') setInterval(() => {
-    if (document.visibilityState === 'visible' && S.tab === 'spesa' && firmaSpesa(leggiSpesa()) !== S.spesaFirma) guardaSpesa();
+    if (document.visibilityState !== 'visible' || S.tab !== 'spesa') return;
+    assorbiSpesa();
+    if (firmaSpesa(leggiSpesa()) !== S.spesaFirma) guardaSpesa();
 }, 4000);
 
 // Called by the activity.
-window.centroCambiato = () => guardaSpesa();
 window.cartellaSpesaScelta = percorso => {
     if (!percorso) { avvisa('Questa cartella non si può usare: scegline una nella memoria del telefono.'); return; }
-    spostaSpesa(percorso);
+    const no = spostaSpesa(percorso);
+    if (no) avvisa(no);
+    else if (S.foglio?.tipo === 'spesasposta') chiudiFoglio();
     disegna();
     if (S.foglio?.tipo === 'spesasync') disegnaFoglio();
 };
@@ -3548,7 +3552,8 @@ window.alRitorno = () => {
 window.cartellaScelta = percorso => {
     if (!percorso) { avvisa('Questa cartella non si può usare: scegline una nella memoria del telefono.'); return; }
     // Picking Bilancio instead of Bilancio/dati is the obvious slip, so it is forgiven.
-    A.impostaCartella(percorso);
+    const no = A.impostaCartella(percorso);
+    if (no) { avvisa(no); return; }
     const dentro = (sub, nome) => (sub ? `${sub}/${nome}` : nome);
     const haPortafogli = sub => elenco(sub).some(d => d.dir && (d.nome === 'fiat' || d.nome === 'bitcoin'
         || elenco(dentro(sub, d.nome)).some(c => c.dir && elenco(dentro(sub, `${d.nome}/${c.nome}`)).some(f => f.nome === 'portafoglio.json'))));

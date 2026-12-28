@@ -1,8 +1,5 @@
 package casa.bilancio.app;
 
-import android.app.Activity;
-import android.app.ActivityOptions;
-import android.app.PendingIntent;
 import android.content.Context;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
@@ -10,16 +7,15 @@ import android.content.pm.Signature;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
-import android.os.Bundle;
 
 import org.json.JSONObject;
 
 import java.security.MessageDigest;
 
 /**
- * The part Bilancio needs of Ortix's sync centre (client/CentroOrtix.kt in the Ortix repo, API 1): the state of
- * this app's folder, and asking Ortix to open its own screens. No key, device id or password crosses over: Ortix
- * recognises Bilancio by package and certificate, and Bilancio recognises Ortix the same way.
+ * The part Bilancio needs of Ortix's sync centre (client/CentroOrtix.kt in the Ortix repo, API 1): where the folder
+ * of this app is, because the shared shopping list must stay out of it. No key, device id or password crosses over:
+ * Ortix recognises Bilancio by package and certificate, and Bilancio recognises Ortix the same way.
  */
 final class CentroOrtix {
 
@@ -47,27 +43,6 @@ final class CentroOrtix {
             // Refused, stopped or being updated: the same as absent, and the list keeps working.
         }
         return o.toString();
-    }
-
-    /** Opens Ortix's confirmation: "cartella" assigns one, "condividi" chooses the devices. */
-    static boolean chiedi(Activity activity, String cosa) {
-        String metodo = "cartella".equals(cosa) ? "richiedi_cartella" : "condividi".equals(cosa) ? "condividi" : null;
-        if (metodo == null || !autentico(activity)) return false;
-        try {
-            Bundle risposta = activity.getContentResolver().call(BASE, metodo, null, null);
-            @SuppressWarnings("deprecation")
-            PendingIntent apri = risposta == null ? null : risposta.getParcelable("apri");
-            if (apri == null) return false;
-            Bundle opzioni = null;
-            if (Build.VERSION.SDK_INT >= 34) {
-                opzioni = ActivityOptions.makeBasic().setPendingIntentBackgroundActivityStartMode(
-                        ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED).toBundle();
-            }
-            activity.startIntentSender(apri.getIntentSender(), null, 0, 0, 0, opzioni);
-            return true;
-        } catch (Exception e) {
-            return false;
-        }
     }
 
     /** Another app could claim the same name where Ortix is not installed. */

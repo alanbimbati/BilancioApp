@@ -512,4 +512,5 @@ a.voce-menu { color: inherit; text-decoration: none; }
 .reparto-catalogo > button { display: flex; justify-content: space-between; width: 100%; padding: 0.65rem 0; border-bottom: 1px solid var(--superficie-2); text-align: left; }
 .catalogo { display: grid; grid-template-columns: 1fr 1fr; gap: 0.4rem; padding: 0.5rem 0; }
 .catalogo button { display: flex; align-items: center; gap: 0.5rem; padding: 0.55rem; border-radius: 0.7rem; background: var(--superficie); text-align: left; font-size: 0.88rem; min-width: 0; }
+.avviso-posto { margin-bottom: 0.75rem; border-color: var(--btc); }
 .catalogo button.in-lista { box-shadow: inset 0 0 0 1px var(--ortix); }

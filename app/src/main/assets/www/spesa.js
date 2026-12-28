@@ -133,19 +133,21 @@ function idDispositivo() {
     return id;
 }
 
-/** Everything in the folder: { voci, file: [parsed], errore }. */
-function leggiSpesa() {
-    const esito = { file: [], voci: new Map(), errore: '', mio: { versione: 1, voci: {} }, mioRotto: false };
-    const elenco = A.spesaElenco();
+const nomeMio = () => `spesa-${idDispositivo()}.json`;
+
+/** Everything in a folder, the list's own when none is named: { voci, file: [parsed], letti: [names], errore }. */
+function leggiSpesa(dove) {
+    const esito = { file: [], letti: [], voci: new Map(), errore: '', mio: { versione: 1, voci: {} }, mioRotto: false };
+    const elenco = dove == null ? A.spesaElenco() : A.spesaElencoIn(dove);
     if (elenco == null) return { ...esito, errore: 'Non riesco a leggere la cartella della spesa.', mioRotto: true };
-    const mioNome = `spesa-${idDispositivo()}.json`;
     for (const nome of JSON.parse(elenco).filter(n => Spesa.FILE.test(n)).sort()) {
         try {
-            const f = Spesa.leggiFile(A.spesaLeggi(nome));
+            const f = Spesa.leggiFile(dove == null ? A.spesaLeggi(nome) : A.spesaLeggiIn(dove, nome));
             esito.file.push(f);
-            if (nome === mioNome) esito.mio = f;
+            esito.letti.push(nome);
+            if (nome === nomeMio()) esito.mio = f;
         } catch {
-            if (nome === mioNome) esito.mioRotto = true;
+            if (nome === nomeMio()) esito.mioRotto = true;
             esito.errore = `Il file ${nome} non si legge: l’ho lasciato com’è.`;
         }
     }
@@ -154,7 +156,7 @@ function leggiSpesa() {
 }
 
 function scriviMio(f) {
-    const errore = A.spesaScrivi(`spesa-${idDispositivo()}.json`, JSON.stringify(f) + '\n');
+    const errore = A.spesaScrivi(nomeMio(), JSON.stringify(f) + '\n');
     if (errore) throw new Error(errore);
 }
 
@@ -172,46 +174,101 @@ function cambiaSpesa(op) {
     return true;
 }
 
-// Moving the list to another folder brings it along; being a union, doing it twice adds nothing.
-function portaSpesa(da) {
-    const s = leggiSpesa();
-    if (s.mioRotto) { avvisa(s.errore); return; }
-    if (!da.file.length) return;
-    const voci = Object.create(null);
-    for (const [k, x] of Spesa.unisci([...da.file, s.mio])) {
-        voci[k] = { aggiunte: Object.fromEntries(x.aggiunte), chiuse: Object.fromEntries(x.chiuse), ...(x.categoria ? { categoria: x.categoria } : {}) };
+// ---------- moving the list, and what still arrives where it was ----------
+
+// One file holding everything seen: tags are kept, so reading it again beside the others adds nothing.
+function inUnFile(voci) {
+    const out = Object.create(null);
+    for (const [k, x] of voci) {
+        out[k] = { aggiunte: Object.fromEntries(x.aggiunte), chiuse: Object.fromEntries(x.chiuse), ...(x.categoria ? { categoria: x.categoria } : {}) };
     }
-    try { scriviMio({ versione: 1, voci }); } catch (e) { avvisa(e.message); }
+    return { versione: 1, voci: out };
 }
 
-// ---------- Ortix, the sync centre: it says whether the folder is the same elsewhere, and nothing secret comes over ----------
+/** True when everything in `parte` is already in `tutto`. */
+function contiene(tutto, parte) {
+    return [...parte].every(([k, x]) => {
+        const y = tutto.get(k);
+        return !!y && [...x.aggiunte.keys()].every(t => y.aggiunte.has(t)) && [...x.chiuse.keys()].every(t => y.chiuse.has(t))
+            && (!x.categoria || y.categoria?.t >= x.categoria.t);
+    });
+}
 
+// Ortix, the sync centre, only says where this app's folder is; nothing secret comes over.
 function statoCentro() {
     try { return JSON.parse(A.centroStato?.() || 'null'); } catch { return null; }
 }
 
-function dentro(cartella, radice) {
-    return !!radice && (cartella === radice || cartella.startsWith(`${radice}/`));
+/** Places among the finances where the list has been, or where 1.15 could put it: others may still write there. */
+function vecchiPosti() {
+    const ortix = statoCentro()?.percorso;
+    const posti = [`${A.cartella()}/Spesa`, ortix && `${ortix}/Spesa`, ...leggiLocale('bilancio.spesaVecchie', [])];
+    return [...new Set(posti.filter(p => p && p !== A.spesaCartella() && A.spesaNonVa(p)))];
 }
 
-// "Sincronizzata" is only written when Ortix says another device is connected now and has everything.
-function descriviSync(centro, cartella) {
+/** Once the list is out on its own, anything new in an old place is brought into this device's file. */
+function assorbiSpesa() {
+    if (demo || A.spesaNonVa(A.spesaCartella())) return;
+    const arrivati = vecchiPosti().flatMap(p => leggiSpesa(p).file);
+    if (!arrivati.length) return;
+    const s = leggiSpesa();
+    if (s.errore && s.mioRotto) return;
+    if (contiene(s.voci, Spesa.unisci(arrivati))) return;
+    try { scriviMio(inUnFile(Spesa.unisci([...arrivati, s.mio]))); } catch (e) { avvisa(e.message); }
+}
+
+/**
+ * Copy, check, and only then remove. Out of the finances this device takes away its own files and leaves the
+ * others': they belong to the phones that wrote them. Returns "" or why nothing moved.
+ */
+function spostaSpesa(dest) {
+    const no = A.spesaNonVa(dest);
+    if (no) return no;
+    const origine = A.spesaCartella();
+    if (dest === origine) return '';
+    const fonti = [origine, ...vecchiPosti()].filter(Boolean).map(p => ({ p, ...leggiSpesa(p) }));
+    const arrivo = leggiSpesa(dest);
+    if (arrivo.mioRotto) return arrivo.errore;
+    const tutto = Spesa.unisci([...fonti.flatMap(f => f.file), ...arrivo.file]);
+    if (tutto.size) {
+        const errore = A.spesaScriviIn(dest, nomeMio(), JSON.stringify(inUnFile(tutto)) + '\n');
+        if (errore) return errore;
+        if (!contiene(leggiSpesa(dest).voci, tutto)) return 'La copia non torna uguale: non ho spostato né tolto niente.';
+    }
+    A.impostaCartellaSpesa(dest);
+    if (origine && A.spesaNonVa(origine)) {
+        scriviLocale('bilancio.spesaVecchie', [...new Set([...leggiLocale('bilancio.spesaVecchie', []), origine])]);
+    }
+    const mio = new RegExp(`^spesa-${idDispositivo()}(\\.sync-conflict-[A-Za-z0-9-]+)?\\.json$`);
+    for (const f of fonti) {
+        if (A.spesaNonVa(f.p)) for (const nome of f.letti.filter(n => mio.test(n))) A.spesaRimuovi(f.p, nome);
+    }
+    return '';
+}
+
+// The list's folder cannot be checked by Ortix, which only watches this app's own: nothing here says "synced".
+function descriviSync() {
     if (demo) return { testo: 'Demo: la lista resta in memoria', classe: '' };
-    if (!centro?.disponibile) return { testo: 'Salvata sul telefono · la porta altrove la tua app di sincronizzazione', classe: '' };
-    if (!centro.percorso) return { testo: 'Salvata sul telefono · Ortix non ha ancora una cartella per Ortix Bilancio', classe: 'attesa' };
-    if (!dentro(cartella, centro.percorso)) return { testo: 'Salvata sul telefono · non è nella cartella che Ortix sincronizza', classe: 'attesa' };
-    if (centro.codice === 'aggiornata') return { testo: centro.spiegazione || 'Sincronizzata', classe: 'ok' };
-    return { testo: `Salvata sul telefono · ${centro.spiegazione || 'in attesa di un altro dispositivo'}`, classe: 'attesa' };
+    if (A.spesaNonVa(A.spesaCartella())) return { testo: 'Salvata sul telefono · la cartella è da cambiare', classe: 'attesa' };
+    return { testo: 'Salvata sul telefono · la porta altrove Ortix o Syncthing', classe: '' };
 }
 
 // ---------- screen ----------
 
 const icona = nome => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${ICONE[nome] || ICONE.borsa}</svg>`;
 
+// Shown while the list sits where sharing it would give away more than the list.
+function avvisoPosto() {
+    const no = !demo && A.spesaNonVa(A.spesaCartella());
+    return no ? `<div class="scheda avviso-posto"><p class="nota"><b>La spesa va in una cartella a parte.</b> ${esc(no)}</p>
+        <button class="bottone" data-az="spesa-sposta">Spostala</button></div>` : '';
+}
+
 function vistaSpesa() {
+    assorbiSpesa();
     const s = leggiSpesa(), { da, presi } = Spesa.lista(s.voci);
     S.spesaFirma = firmaSpesa(s);
-    const sync = descriviSync(statoCentro(), A.spesaCartella());
+    const sync = descriviSync();
     const gruppi = Object.entries(CATEGORIE).map(([k, nome]) => {
         const voci = da.filter(v => v.categoria === k);
         return voci.length ? `<h3 class="reparto">${nome}</h3><ul class="lista-spesa">${voci.map(v => `<li>
@@ -221,6 +278,7 @@ function vistaSpesa() {
     return `
         <button class="stato-sync ${sync.classe}" data-az="spesa-sync">${esc(sync.testo)}</button>
         ${s.errore ? `<p class="errore">${esc(s.errore)}</p>` : ''}
+        ${avvisoPosto()}
         <div class="campo aggiungi-spesa">
             <input data-campo="spesa" value="${esc(S.spesaTesto || '')}" placeholder="Cosa serve?" enterkeyhint="done" autocomplete="off" aria-label="Prodotto da aggiungere">
             <button data-az="spesa-scritto" aria-label="Aggiungi">+</button>
@@ -271,26 +329,28 @@ function foglioVoce(f) {
 }
 
 function foglioSpesaSync() {
-    const centro = statoCentro(), cartella = A.spesaCartella();
-    const ortix = !demo && centro?.disponibile;
+    const cartella = A.spesaCartella(), no = !demo && A.spesaNonVa(cartella);
     return `
         <h2>Cartella della spesa<button class="icona" data-az="chiudi" aria-label="Chiudi">✕</button></h2>
-        <p class="nota">${esc(descriviSync(centro, cartella).testo)}</p>
+        <p class="nota">${esc(descriviSync().testo)}</p>
         <p class="nota"><code>${esc(cartella)}</code></p>
-        <p class="nota">Ogni telefono scrive solo il suo file, e le modifiche fatte senza rete si riuniscono da sole.</p>
-        <p class="nota avviso-finanze"><b>La cartella di Ortix Bilancio contiene anche le tue finanze</b>: conti, spese e bitcoin. Chi la riceve vede tutto. Per condividere solo la spesa serve una cartella a parte: creane una nuova, sceglila qui sotto e condividi solo quella.</p>
+        ${no ? `<p class="errore">${esc(no)}</p><button class="bottone" data-az="spesa-sposta">Spostala</button>`
+        : `<p class="nota">Per condividerla, in Ortix o in Syncthing aggiungi una cartella nuova, scegli proprio questa e condividi solo quella.</p>
+        <p class="nota"><b>Chi la riceve può vedere e modificare tutta la lista</b>: Syncthing non ha permessi per singola persona.</p>`}
+        <p class="nota">La cartella di Ortix Bilancio, con conti, spese e bitcoin, resta separata. Ogni telefono scrive solo il suo file, e le modifiche fatte senza rete si riuniscono da sole.</p>
         <button class="bottone secondario" data-az="spesa-cartella">Scegli un’altra cartella</button>
-        ${!demo && A.spesaCartellaScelta() ? '<button class="bottone secondario" data-az="spesa-con-i-dati">Torna dentro la cartella dei dati</button>' : ''}
-        ${ortix && !centro.percorso ? '<button class="bottone" data-az="spesa-centro" data-val="cartella">Chiedi a Ortix una cartella</button>' : ''}
-        ${ortix && centro.percorso && !dentro(cartella, centro.percorso) ? '<button class="bottone" data-az="spesa-usa-ortix">Usa la cartella di Ortix</button>' : ''}
-        ${ortix && centro.percorso && dentro(cartella, centro.percorso) ? '<button class="bottone" data-az="spesa-centro" data-val="condividi">Condividi la cartella di Ortix Bilancio (finanze comprese)</button>' : ''}
     `;
 }
 
-function spostaSpesa(percorso) {
-    const da = leggiSpesa();
-    A.impostaCartellaSpesa(percorso);
-    portaSpesa(da);
+function foglioSpesaSposta() {
+    const dest = A.spesaProposta();
+    return `
+        <h2>Spostare la spesa?<button class="icona" data-az="chiudi" aria-label="Chiudi">✕</button></h2>
+        ${dest ? `<p class="nota">Copio la lista in <code>${esc(dest)}</code>, controllo che ci sia tutta e solo dopo tolgo il file di questo telefono da dov’è ora.</p>
+        <p class="nota">I file scritti da altri telefoni restano dove sono, e le novità che arrivano lì le unisco alla lista. Quei telefoni vedranno le tue modifiche solo quando avranno anche loro la cartella a parte.</p>
+        <button class="bottone" data-az="spesa-sposta-ok">Sposta</button>` : '<p class="nota">Scegli una cartella vuota, fuori da quella di Ortix Bilancio.</p>'}
+        <button class="bottone secondario" data-az="spesa-cartella">Scegli un’altra cartella</button>
+    `;
 }
 
 function aggiungiSpesa(nome) {
@@ -310,7 +370,6 @@ const azioniSpesa = {
     'spesa-reparto': v => { S.spesaReparto = S.spesaReparto === v ? '' : v; },
     'spesa-sync': () => { apriFoglio({ tipo: 'spesasync' }); return false; },
     'spesa-cartella': () => { A.scegliCartellaSpesa(); return false; },
-    'spesa-con-i-dati': () => { spostaSpesa(''); disegnaFoglio(); },
-    'spesa-usa-ortix': () => { spostaSpesa(`${statoCentro().percorso}/Spesa`); disegnaFoglio(); },
-    'spesa-centro': v => { if (!A.centroChiedi(v)) avvisa('Ortix non riesce ad aprirlo: aggiornalo e riprova.'); return false; },
+    'spesa-sposta': () => { apriFoglio({ tipo: 'spesasposta' }); return false; },
+    'spesa-sposta-ok': () => { const no = spostaSpesa(A.spesaProposta()); chiudiFoglio(); avvisa(no || 'La spesa ora è in una cartella a parte'); },
 };
