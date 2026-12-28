@@ -63,18 +63,18 @@ public class MainActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
 
         web = new WebView(this);
-        web.setBackgroundColor(0xFF09090B);
+        web.setBackgroundColor(0xFF111113);
         // Android 15 draws every app edge to edge and the WebView reports no safe area, so the bars and the
         // keyboard are kept off the page by padding a frame around it: the WebView ignores its own padding.
         FrameLayout cornice = new FrameLayout(this);
-        cornice.setBackgroundColor(0xFF09090B);
+        cornice.setBackgroundColor(0xFF111113);
         cornice.addView(web);
         // The ledger stays hidden until the phone owner proves who they are: fingerprint, face, or the phone's own PIN.
         Button sblocca = new Button(this);
-        sblocca.setText("🔒  Sblocca Bilancio");
+        sblocca.setText("🔒  Sblocca Ortix Bilancio");
         sblocca.setOnClickListener(v -> chiediSblocco());
         FrameLayout velo = new FrameLayout(this);
-        velo.setBackgroundColor(0xFF09090B);
+        velo.setBackgroundColor(0xFF111113);
         velo.setClickable(true);
         velo.addView(sblocca, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
         blocco = velo;
@@ -156,7 +156,7 @@ public class MainActivity extends AppCompatActivity {
             public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult result) { sblocca(); }
         });
         prompt.authenticate(new BiometricPrompt.PromptInfo.Builder()
-                .setTitle("Bilancio")
+                .setTitle("Ortix Bilancio")
                 .setSubtitle("Sblocca per vedere i conti")
                 .setAllowedAuthenticators(chi)
                 .build());

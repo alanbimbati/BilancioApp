@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="sfondo">#09090B</color>
+    <color name="accento">#8FD86E</color>
+    <color name="sfondo">#111113</color>
     <color name="ic_launcher_background">#18181B</color>
 </resources>

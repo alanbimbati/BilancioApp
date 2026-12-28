@@ -2023,7 +2023,7 @@ function prevedi(m) {
 // A step whose target is not on screen is left out, so the tour never gets stuck.
 const q = s => document.querySelector(s);
 const TAPPE = [
-    { trova: () => q('[data-tour=totale]'), testo: '👋 <b>Benvenuto in Bilancio!</b> Qui c’è tutto il patrimonio: euro e bitcoin insieme, al prezzo di oggi.' },
+    { trova: () => q('[data-tour=totale]'), testo: '👋 <b>Benvenuto in Ortix Bilancio!</b> Qui c’è tutto il patrimonio: euro e bitcoin insieme, al prezzo di oggi.' },
     { trova: () => q('[data-tour=setup]'), testo: 'Il <b>profilo</b> lo suggerisce l’app guardando come sono divisi i tuoi fondi: no coiner, alle prime armi, massimalista… Tocca <b>!</b> per sapere cosa significa.' },
     { trova: () => q('[data-tour=piramide]'), testo: '△ La <b>piramide dei fondi</b>: ❄ cold wallet alla base, 🔥 hot wallet in mezzo, ⚡ Lightning in punta. Ogni piano è grande quanto i suoi fondi, euro compresi: se i conti non tornano, la forma lo mostra. Tocca un piano per i dettagli.' },
     { trova: () => q('[data-tour=confronto]'), testo: 'Due piramidi a confronto: <b>oggi</b> e <b>dove tenderebbero</b> i fondi col profilo. Lo stesso confronto compare quando cambi profilo.' },
@@ -2105,7 +2105,7 @@ function guidaSync() {
         <div class="opzione"><b>📱 Solo sul telefono</b>
             <p>Funziona, ma se perdi o cambi il telefono perdi anche i dati.</p></div>
     </div>
-    <p class="nota come-sync">Con Syncthing: installalo sul telefono e sul PC, condividi la cartella <code>Documenti/Casa/Bilancio/dati</code> e sceglila qui. Se due dispositivi cambiano lo stesso file, l’app unisce da sola le copie in conflitto e ti chiede solo i casi dubbi.</p>
+    <p class="nota come-sync">Con Syncthing: installalo sul telefono e sul PC, condividi la cartella <code>Documenti/Casa/Bilancio/dati</code> e sceglila qui. Questa cartella contiene le tue finanze: per dividere con qualcuno solo la spesa, usa una cartella a parte (da Spesa, toccando la scritta in alto). Se due dispositivi cambiano lo stesso file, l’app unisce da sola le copie in conflitto e ti chiede solo i casi dubbi.</p>
     ${approfondisci('syncthing', 'backup', 'cloud')}`;
 }
 
@@ -2229,7 +2229,7 @@ function vistaBenvenuto() {
     const trovati = cartella && permesso ? tutti('fiat').length + tutti('bitcoin').length : 0;
     const chi = persone();
     return `<div class="benvenuto">
-        <h1>Bilancio</h1>
+        <h1>Ortix Bilancio</h1>
         <p class="nota">Entrate, uscite e bitcoin, con la piramide dei fondi di Ortix. Niente account e niente server: quattro passi e si parte.</p>
         <button class="bottone secondario" data-az="demo">🎓 Prova prima la demo</button>
         <p class="nota">Tre portafogli di esempio, per vedere come l’app suggerisce di gestire i bitcoin. Nessun dato tuo.</p>
@@ -2240,7 +2240,7 @@ function vistaBenvenuto() {
         </div>
         <div class="passo">
             <h3>${permesso ? '<span class="fatto">✓</span>' : '<span class="numero">2</span>'} Accesso ai file</h3>
-            ${permesso ? '<p class="nota">Concesso.</p>' : `<p class="nota">Serve per leggere e scrivere nella cartella. Nella schermata che si apre, attiva l'interruttore per Bilancio e torna indietro.</p>
+            ${permesso ? '<p class="nota">Concesso.</p>' : `<p class="nota">Serve per leggere e scrivere nella cartella. Nella schermata che si apre, attiva l'interruttore per Ortix Bilancio e torna indietro.</p>
             <button class="bottone" data-az="permesso">Consenti accesso ai file</button>`}
         </div>
         <div class="passo${permesso ? '' : ' spento'}">
@@ -2263,7 +2263,7 @@ function pronto() {
     return A.permesso() && A.cartella() && pref.io && leggiLocale('bilancio.avviato', false);
 }
 
-const TITOLI = { home: 'Bilancio', movimenti: 'Movimenti', bitcoin: 'Bitcoin', fiat: 'FIAT', bollette: 'Bollette', spesa: 'Spesa' };
+const TITOLI = { home: 'Ortix Bilancio', movimenti: 'Movimenti', bitcoin: 'Bitcoin', fiat: 'FIAT', bollette: 'Bollette', spesa: 'Spesa' };
 
 function disegna() {
     const app = document.getElementById('app');
@@ -2573,7 +2573,7 @@ function foglioInfoSetup(f) {
 function foglioSync() {
     return `
         <h2>Sincronizzazione e backup<button class="icona" data-az="chiudi" aria-label="Chiudi">✕</button></h2>
-        <p class="nota">Bilancio non ha un server: i movimenti sono file CSV nella cartella <code>${esc(A.cartella() || '—')}</code>. Che non si perdano dipende da come la sincronizzi.</p>
+        <p class="nota">Ortix Bilancio non ha un server: i movimenti sono file CSV nella cartella <code>${esc(A.cartella() || '—')}</code>. Che non si perdano dipende da come la sincronizzi.</p>
         ${guidaSync()}
         <button class="bottone secondario" data-az="cartella">Cambia cartella</button>
     `;
@@ -2648,7 +2648,7 @@ function foglioTrasferisci(f) {
 function foglioMenu() {
     const sospese = tutti('fiat').filter(daClassificare).length;
     return `
-        <h2>Bilancio</h2>
+        <h2>Ortix Bilancio</h2>
         <button class="voce-menu" data-az="vai" data-val="bollette"><b>⚡</b><span>Bollette<small>Luce, gas, acqua, rifiuti</small></span></button>
         <button class="voce-menu" data-az="regole"><b>⇄</b><span>Regole delle categorie<small>${regole().length} regole${sospese ? ` · ${sospese} da classificare` : ''}</small></span></button>
         <button class="voce-menu" data-az="importa"><b>⇩</b><span>Importa movimenti<small>BBVA, Phoenix, BlueWallet…</small></span></button>

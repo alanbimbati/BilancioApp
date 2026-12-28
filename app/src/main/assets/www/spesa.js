@@ -198,7 +198,7 @@ function dentro(cartella, radice) {
 function descriviSync(centro, cartella) {
     if (demo) return { testo: 'Demo: la lista resta in memoria', classe: '' };
     if (!centro?.disponibile) return { testo: 'Salvata sul telefono · la porta altrove la tua app di sincronizzazione', classe: '' };
-    if (!centro.percorso) return { testo: 'Salvata sul telefono · Ortix non ha ancora una cartella per Bilancio', classe: 'attesa' };
+    if (!centro.percorso) return { testo: 'Salvata sul telefono · Ortix non ha ancora una cartella per Ortix Bilancio', classe: 'attesa' };
     if (!dentro(cartella, centro.percorso)) return { testo: 'Salvata sul telefono · non è nella cartella che Ortix sincronizza', classe: 'attesa' };
     if (centro.codice === 'aggiornata') return { testo: centro.spiegazione || 'Sincronizzata', classe: 'ok' };
     return { testo: `Salvata sul telefono · ${centro.spiegazione || 'in attesa di un altro dispositivo'}`, classe: 'attesa' };
@@ -277,12 +277,13 @@ function foglioSpesaSync() {
         <h2>Cartella della spesa<button class="icona" data-az="chiudi" aria-label="Chiudi">✕</button></h2>
         <p class="nota">${esc(descriviSync(centro, cartella).testo)}</p>
         <p class="nota"><code>${esc(cartella)}</code></p>
-        <p class="nota">Ogni telefono scrive solo il suo file, e le modifiche fatte senza rete si riuniscono da sole. Chi riceve una cartella condivisa vede tutto quello che contiene: per dividere solo la spesa, scegli una cartella a parte.</p>
+        <p class="nota">Ogni telefono scrive solo il suo file, e le modifiche fatte senza rete si riuniscono da sole.</p>
+        <p class="nota avviso-finanze"><b>La cartella di Ortix Bilancio contiene anche le tue finanze</b>: conti, spese e bitcoin. Chi la riceve vede tutto. Per condividere solo la spesa serve una cartella a parte: creane una nuova, sceglila qui sotto e condividi solo quella.</p>
         <button class="bottone secondario" data-az="spesa-cartella">Scegli un’altra cartella</button>
         ${!demo && A.spesaCartellaScelta() ? '<button class="bottone secondario" data-az="spesa-con-i-dati">Torna dentro la cartella dei dati</button>' : ''}
         ${ortix && !centro.percorso ? '<button class="bottone" data-az="spesa-centro" data-val="cartella">Chiedi a Ortix una cartella</button>' : ''}
         ${ortix && centro.percorso && !dentro(cartella, centro.percorso) ? '<button class="bottone" data-az="spesa-usa-ortix">Usa la cartella di Ortix</button>' : ''}
-        ${ortix && centro.percorso && dentro(cartella, centro.percorso) ? '<button class="bottone" data-az="spesa-centro" data-val="condividi">Condividi la cartella di Bilancio con Ortix</button>' : ''}
+        ${ortix && centro.percorso && dentro(cartella, centro.percorso) ? '<button class="bottone" data-az="spesa-centro" data-val="condividi">Condividi la cartella di Ortix Bilancio (finanze comprese)</button>' : ''}
     `;
 }
 

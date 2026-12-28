@@ -56,7 +56,7 @@ const Conflitti = (() => {
         if (testo.includes('\uFFFD')) throw new Error('il file non è in UTF-8');
         if ((testo.split('"').length - 1) % 2) throw new Error('il file sembra troncato');
         const [testa, ...corpo] = righeCSV(testo.replace(/^\uFEFF/, ''));
-        if (!testa || !testa.includes('id') || !testa.includes('data') || new Set(testa).size !== testa.length) throw new Error('le colonne non sono quelle di Bilancio');
+        if (!testa || !testa.includes('id') || !testa.includes('data') || new Set(testa).size !== testa.length) throw new Error('le colonne non sono quelle di Ortix Bilancio');
         if (corpo.some(r => r.length !== testa.length)) throw new Error('ci sono righe incomplete');
         return { testa, righe: corpo.map(r => Object.fromEntries(testa.map((k, i) => [k, r[i]]))) };
     }
@@ -267,7 +267,7 @@ const Conflitti = (() => {
 
     function unisciJSON({ nome, principale, copie, noti = {}, scelte = {} }) {
         const main = pezzi(nome, principale);
-        if (!main) throw new Error('è un file che Bilancio non sa unire');
+        if (!main) throw new Error('è un file che Ortix Bilancio non sa unire');
         const altre = copie.map(c => {
             try { return { ts: quando(c.nome), p: pezzi(nome, c.testo) }; } catch (e) { throw new Error(`${c.nome}: ${e.message}`); }
         });
