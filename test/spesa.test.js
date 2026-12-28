@@ -246,6 +246,8 @@ test('i file della spesa non entrano nei conti e le copie di conflitto del bilan
         'Anna/Banca/2026.csv': csv,
         'Spesa/spesa-abc.json': '{"versione":1,"voci":{}}',
         'Spesa/spesa-abc.sync-conflict-20261228-101500-ABCDEF1.json': '{"versione":1,"voci":{}}',
+        // What Syncthing adds when Spesa is the folder being shared.
+        'Spesa/.stfolder/syncthing-folder-abc.txt': '',
     };
     const prima = JSON.stringify(dati);
     const a = telefono({ dati });

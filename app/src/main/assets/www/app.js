@@ -346,7 +346,7 @@ function carica() {
         if (!d.dir || d.nome.startsWith('.')) continue;
         const cartelle = elenco(d.nome);
         // The shopping list looks after its own copies (spesa.js); a person called Spesa has wallet folders in it.
-        if (d.nome === 'Spesa' && !cartelle.some(c => c.dir)) continue;
+        if (d.nome === 'Spesa' && !cartelle.some(c => c.dir && !c.nome.startsWith('.'))) continue;
         segnaCopie(`${d.nome}/`, cartelle);
         for (const c of cartelle) {
             if (!c.dir || c.nome.startsWith('.')) continue;
