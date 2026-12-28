@@ -80,8 +80,9 @@ public class Archivio {
     @JavascriptInterface
     public String impostaCartella(String percorso) {
         String spesa = spesaCartellaScelta();
-        // <data>/Spesa is where 1.15 kept the list: it is taken, and the page offers to move the list out.
-        if (!spesa.isEmpty() && annidate(spesa, percorso) && !canonica(spesa).equals(canonica(percorso + "/Spesa"))) {
+        // Picking again the folder already in use changes nothing, and is where an old list may still sit.
+        boolean uguale = !cartella().isEmpty() && canonica(percorso).equals(canonica(cartella()));
+        if (!uguale && !spesa.isEmpty() && annidate(spesa, percorso)) {
             return "Questa cartella contiene la lista della spesa, o ci sta dentro: scegline un’altra.";
         }
         prefs.edit().putString("cartella", percorso).apply();
