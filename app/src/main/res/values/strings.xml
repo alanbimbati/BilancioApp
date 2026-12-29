@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Ortix Bilancio</string>
+    <string name="widget_nome">Spesa</string>
+    <string name="widget_detta">Detta la spesa</string>
 </resources>

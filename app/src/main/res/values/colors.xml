@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="accento">#8FD86E</color>
+    <color name="su_accento">#0B2A06</color>
     <color name="sfondo">#111113</color>
     <color name="ic_launcher_background">#18181B</color>
 </resources>

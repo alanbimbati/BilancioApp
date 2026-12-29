@@ -5,6 +5,9 @@
 // A product is one entry, keyed by its name. Every "add" leaves a tag; ticking or removing closes the tags seen on
 // that device. The product is to buy while any tag is open, so an add made elsewhere and not yet seen survives a
 // tick. A category corrected by hand is kept with its time, and the latest one wins.
+//
+// Each "add" also notes the latest closing its device knew of (`visto`). A product taken off or bought on one phone
+// and asked for on another that had not seen it stays on the list, and the screen asks which of the two holds.
 
 const Spesa = (() => {
     const FILE = /^spesa-[a-z0-9]+(\.sync-conflict-[A-Za-z0-9-]+)?\.json$/;
@@ -65,6 +68,10 @@ const Spesa = (() => {
         return voci;
     }
 
+    // The latest closing of a product, not counting taken-back adds: those were never a choice about the list.
+    const ultimaChiusura = x => [...x.chiuse].filter(([tag, c]) => c.come !== 'annullato' && x.aggiunte.has(tag))
+        .sort(([ta, a], [tb, b]) => a.t - b.t || (ta < tb ? -1 : 1)).at(-1)?.[1];
+
     /** What the screen shows: { da: [...], presi: [...] }, latest bought first. */
     function lista(voci) {
         const da = [], presi = [];
@@ -80,9 +87,14 @@ const Spesa = (() => {
                 categoria: Object.hasOwn(CATEGORIE, scelta || '') ? scelta : p?.categoria || 'altro',
                 icona: p?.icona || 'borsa',
             };
-            if (aperte.length) { da.push(voce); continue; }
-            const chiusa = ultimo([...x.chiuse].filter(([tag]) => x.aggiunte.has(tag)));
-            if (chiusa?.[1].come === 'preso') presi.push({ ...voce, quando: chiusa[1].t });
+            const chiusa = ultimaChiusura(x);
+            if (aperte.length) {
+                // Every request still open was made without knowing of that closing. Adds by 1.15 carry no `visto`.
+                if (chiusa && aperte.every(([, a]) => a.visto < chiusa.t)) voce.dubbio = chiusa.come;
+                da.push(voce);
+                continue;
+            }
+            if (chiusa?.come === 'preso') presi.push({ ...voce, quando: chiusa.t });
         }
         da.sort((a, b) => a.k.localeCompare(b.k));
         presi.sort((a, b) => b.quando - a.quando || a.k.localeCompare(b.k));
@@ -100,7 +112,8 @@ const Spesa = (() => {
 
     /**
      * Applies one change to this device's own file. `op` is { tipo: 'aggiungi', nome, categoria? },
-     * { tipo: 'preso' | 'tolto', k } or { tipo: 'categoria', k, categoria }.
+     * { tipo: 'preso' | 'tolto', k }, { tipo: 'categoria', k, categoria } or { tipo: 'annulla', k, tag }, which takes
+     * back one add and nothing else.
      */
     function cambia(mio, voci, dispositivo, op) {
         const t = adesso(voci);
@@ -109,7 +122,11 @@ const Spesa = (() => {
         const nuovo = { versione: 1, voci: Object.assign(Object.create(null), mio.voci) };
         const prima = Object.hasOwn(nuovo.voci, k) ? nuovo.voci[k] : {};
         const v = { ...prima, aggiunte: { ...prima.aggiunte }, chiuse: { ...prima.chiuse } };
-        if (op.tipo === 'aggiungi') v.aggiunte[`${dispositivo}.${t}`] = { t, nome: pulito(op.nome) };
+        if (op.tipo === 'aggiungi') {
+            const x = voci.get(k);
+            v.aggiunte[`${dispositivo}.${t}`] = { t, nome: pulito(op.nome), visto: (x && ultimaChiusura(x)?.t) || 0 };
+        }
+        if (op.tipo === 'annulla') v.chiuse[op.tag] = { t, come: 'annullato' };
         if (op.tipo === 'preso' || op.tipo === 'tolto') {
             const x = voci.get(k);
             if (x) for (const tag of x.aggiunte.keys()) {
@@ -174,6 +191,19 @@ function cambiaSpesa(op) {
     return true;
 }
 
+const copiaMia = () => new RegExp(`^spesa-${idDispositivo()}\\.sync-conflict-[A-Za-z0-9-]+\\.json$`);
+
+// Syncthing keeps only so many conflict copies: this device's own go back into its file, then away.
+function riordinaSpesa() {
+    const s = leggiSpesa(), copie = s.letti.filter(n => copiaMia().test(n));
+    if (!copie.length || s.mioRotto) return;
+    const mie = copie.map(n => Spesa.leggiFile(A.spesaLeggi(n)));
+    const tutto = Spesa.unisci([s.mio, ...mie]);
+    try { scriviMio(inUnFile(tutto)); } catch (e) { avvisa(e.message); return; }
+    if (!contiene(Spesa.unisci([leggiSpesa().mio]), tutto)) return;
+    for (const n of copie) A.spesaRimuovi(A.spesaCartella(), n);
+}
+
 // ---------- moving the list, and what still arrives where it was ----------
 
 // One file holding everything seen: tags are kept, so reading it again beside the others adds nothing.
@@ -209,6 +239,7 @@ function vecchiPosti() {
 /** Once the list is out on its own, anything new in an old place is brought into this device's file. */
 function assorbiSpesa() {
     if (demo || A.spesaNonVa(A.spesaCartella())) return;
+    riordinaSpesa();
     const arrivati = vecchiPosti().flatMap(p => leggiSpesa(p).file);
     if (!arrivati.length) return;
     const s = leggiSpesa();
@@ -279,8 +310,10 @@ function vistaSpesa() {
         <button class="stato-sync ${sync.classe}" data-az="spesa-sync">${esc(sync.testo)}</button>
         ${s.errore ? `<p class="errore">${esc(s.errore)}</p>` : ''}
         ${avvisoPosto()}
+        ${da.filter(v => v.dubbio).map(htmlDubbio).join('')}
         <div class="campo aggiungi-spesa">
             <input data-campo="spesa" value="${esc(S.spesaTesto || '')}" placeholder="Cosa serve?" enterkeyhint="done" autocomplete="off" aria-label="Prodotto da aggiungere">
+            <button class="detta" data-az="spesa-detta" aria-label="Detta a voce">${icona('microfono')}</button>
             <button data-az="spesa-scritto" aria-label="Aggiungi">+</button>
         </div>
         <div id="suggerimenti" class="chips a-capo">${htmlSuggerimenti()}</div>
@@ -294,6 +327,14 @@ function vistaSpesa() {
                 `<button data-az="spesa-aggiungi" data-val="${esc(p.nome)}" class="${da.some(v => v.k === Spesa.chiave(p.nome)) ? 'in-lista' : ''}">${icona(p.icona)}<span>${esc(p.nome)}</span></button>`).join('')}</div>` : ''}
         </div>`).join('')}
     `;
+}
+
+// Two phones said opposite things: the product stays until someone answers.
+function htmlDubbio(v) {
+    const che = v.dubbio === 'preso' ? 'è stato preso' : 'è stato tolto';
+    return `<div class="scheda dubbio-spesa"><p><b>${esc(v.nome)}</b> ${che} su un telefono, ma richiesto da un altro che non lo sapeva. Serve?</p>
+        <div><button class="bottone" data-az="spesa-serve" data-val="${esc(v.k)}">Serve</button>
+        <button class="bottone secondario" data-az="spesa-non-serve" data-val="${esc(v.k)}">Toglilo</button></div></div>`;
 }
 
 // The typed words are always the first choice; the catalogue products they are about come after.
@@ -364,6 +405,12 @@ const azioniSpesa = {
     'spesa-scritto': () => aggiungiSpesa(S.spesaTesto),
     'spesa-aggiungi': v => aggiungiSpesa(v),
     'spesa-preso': v => cambiaSpesa({ tipo: 'preso', k: v }),
+    'spesa-serve': v => {
+        const voce = Spesa.lista(leggiSpesa().voci).da.find(x => x.k === v);
+        if (voce) cambiaSpesa({ tipo: 'aggiungi', k: v, nome: voce.nome });
+    },
+    'spesa-non-serve': v => cambiaSpesa({ tipo: 'tolto', k: v }),
+    'spesa-detta': () => { A.detta(); return false; },
     'spesa-voce': v => { apriFoglio({ tipo: 'voce', k: v }); return false; },
     'spesa-categoria': v => { cambiaSpesa({ tipo: 'categoria', k: S.foglio.k, categoria: v }); chiudiFoglio(); },
     'spesa-togli': () => { cambiaSpesa({ tipo: 'tolto', k: S.foglio.k }); chiudiFoglio(); },

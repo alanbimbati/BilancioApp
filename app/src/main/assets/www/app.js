@@ -281,6 +281,7 @@ function archivioDemo(fs) {
         spesaNonVa: () => '',
         scegliCartellaSpesa() { avvisa('Nella demo i dati sono di esempio: esci dalla demo per scegliere la tua cartella.'); },
         impostaCartellaSpesa() {},
+        detta() { avvisa('Nella demo il microfono è spento: esci dalla demo per dettare la tua lista.'); },
     };
 }
 

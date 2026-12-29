@@ -6,4 +6,7 @@
         <item name="android:statusBarColor">@color/sfondo</item>
         <item name="android:navigationBarColor">@color/sfondo</item>
     </style>
+    <style name="Theme.Bilancio.Voce" parent="@android:style/Theme.DeviceDefault.Dialog.NoActionBar">
+        <item name="android:windowBackground">@color/ic_launcher_background</item>
+    </style>
 </resources>

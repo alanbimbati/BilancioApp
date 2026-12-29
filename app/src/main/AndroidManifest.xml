@@ -32,5 +32,25 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- the microphone of the shopping list, opened by the app and by its widget only -->
+        <activity
+            android:name=".VoceActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:configChanges="orientation|screenSize|keyboardHidden|uiMode"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/Theme.Bilancio.Voce" />
+        <receiver
+            android:name=".WidgetSpesa"
+            android:exported="false"
+            android:label="@string/widget_detta">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_spesa" />
+        </receiver>
     </application>
 </manifest>
