@@ -243,6 +243,11 @@ public class Archivio {
     }
 
     @JavascriptInterface
+    public void detta() {
+        activity.runOnUiThread(() -> activity.startActivity(new Intent(activity, VoceActivity.class)));
+    }
+
+    @JavascriptInterface
     public String centroStato() {
         return CentroOrtix.stato(activity);
     }

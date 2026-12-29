@@ -514,3 +514,11 @@ a.voce-menu { color: inherit; text-decoration: none; }
 .catalogo button { display: flex; align-items: center; gap: 0.5rem; padding: 0.55rem; border-radius: 0.7rem; background: var(--superficie); text-align: left; font-size: 0.88rem; min-width: 0; }
 .avviso-posto { margin-bottom: 0.75rem; border-color: var(--btc); }
 .catalogo button.in-lista { box-shadow: inset 0 0 0 1px var(--ortix); }
+
+/* Dictation and the question two phones leave behind */
+.campo.aggiungi-spesa button.detta { background: var(--superficie-2); color: var(--testo); display: grid; place-items: center; }
+.dubbio-spesa { margin-bottom: 0.75rem; border-color: var(--btc); }
+.dubbio-spesa div { display: flex; gap: 0.5rem; margin-top: 0.4rem; }
+.voce-pagina { padding: 1rem; background: var(--superficie); }
+.voce-pagina h2 { font-size: 1.05rem; margin-bottom: 0.5rem; }
+.voce-pagina .nota { overflow-wrap: anywhere; }

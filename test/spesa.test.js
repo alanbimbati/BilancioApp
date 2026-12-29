@@ -7,7 +7,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const WWW = path.join(__dirname, '../app/src/main/assets/www');
-const SCRIPT = ['conflitti.js', 'catalogo.js', 'spesa.js', 'app.js']
+const SCRIPT = ['conflitti.js', 'catalogo.js', 'spesa.js', 'voce.js', 'app.js']
     .map(n => new vm.Script(fs.readFileSync(path.join(WWW, n), 'utf8'), { filename: n }));
 
 /** A phone: `dati` is its data folder, `spesa` the folder of the list. */
@@ -333,5 +333,158 @@ test('la demo ha la sua lista in memoria', () => {
     a.aggiungi('Gelato');
     assert.deepEqual(a.da(), ['Gelato']);
     a.js('esciDemo()');
+    assert.deepEqual(a.da(), ['Pane']);
+});
+
+// ---------- opposite choices made apart ----------
+
+const dubbi = t => t.lista().da.filter(v => v.dubbio).map(v => `${v.nome}:${v.dubbio}`);
+
+// Two phones that already share one product; `ora` puts each clock wherever the test needs it.
+function coppia(nome = 'latte', ore = [0, 0]) {
+    const a = telefono({ ora: ore[0] }), b = telefono({ ora: ore[1] });
+    a.aggiungi(nome);
+    sincronizza(a, b);
+    return [a, b];
+}
+
+for (const [scelta, fa] of [['tolto', 'togli'], ['preso', 'preso']]) {
+    for (const prima of ['chiusura', 'richiesta']) {
+        test(`${scelta} su un telefono e richiesto sull'altro senza rete (${prima} per prima): resta e si chiede`, () => {
+            const [a, b] = coppia();
+            if (prima === 'chiusura') { a[fa]('Latte'); b.aggiungi('latte'); } else { b.aggiungi('latte'); a[fa]('Latte'); }
+            sincronizza(a, b);
+            uguali(a, b);
+            assert.deepEqual(a.da(), ['Latte']);
+            assert.deepEqual(dubbi(a), [`Latte:${scelta}`]);
+            assert.match(a.schermo(), /data-az="spesa-serve"/);
+        });
+    }
+}
+
+test('rispondere «Serve» o «Toglilo» chiude la domanda su tutti e due', () => {
+    for (const [azione, resta] of [['spesa-serve', ['Latte']], ['spesa-non-serve', []]]) {
+        const [a, b] = coppia();
+        a.togli('Latte'); b.aggiungi('latte');
+        sincronizza(a, b);
+        b.js(`azioniSpesa['${azione}']('latte')`);
+        sincronizza(a, b);
+        uguali(a, b);
+        assert.deepEqual(a.da(), resta);
+        assert.deepEqual(dubbi(a), []);
+    }
+});
+
+test('due risposte opposte riportano la domanda', () => {
+    const [a, b] = coppia();
+    a.togli('Latte'); b.aggiungi('latte');
+    sincronizza(a, b);
+    a.js("azioniSpesa['spesa-serve']('latte')");
+    b.js("azioniSpesa['spesa-non-serve']('latte')");
+    sincronizza(a, b);
+    uguali(a, b);
+    assert.deepEqual(dubbi(a), ['Latte:tolto']);
+});
+
+test('chi richiede dopo aver visto la cancellazione non genera domande, anche con l’orologio indietro', () => {
+    const [a, b] = coppia('latte', [0, -86400000]);
+    a.togli('Latte');
+    sincronizza(a, b);
+    b.aggiungi('latte');
+    sincronizza(a, b);
+    assert.deepEqual(a.da(), ['Latte']);
+    assert.deepEqual(dubbi(a), []);
+});
+
+test('spunta qui e cancellazione là: fuori dalla lista, senza domande; aggiunte uguali insieme: una voce', () => {
+    const [a, b] = coppia();
+    a.preso('Latte'); b.togli('Latte');
+    a.aggiungi('pane'); b.aggiungi('pane');
+    sincronizza(a, b);
+    uguali(a, b);
+    assert.deepEqual(a.da(), ['Pane']);
+    assert.deepEqual(dubbi(a), []);
+});
+
+test('un’aggiunta della 1.15.1, senza «visto», resta in lista senza domande', () => {
+    const a = telefono();
+    a.aggiungi('latte');
+    a.togli('Latte');
+    a.stato.spesa['spesa-vecchio1.json'] = JSON.stringify({ versione: 1, voci: { latte: { aggiunte: { 'vecchio1.5': { t: 5, nome: 'Latte' } }, chiuse: {} } } });
+    assert.deepEqual(a.da(), ['Latte']);
+    assert.deepEqual(dubbi(a), []);
+});
+
+test('le copie in conflitto del proprio file rientrano nel file e spariscono; quelle altrui restano', () => {
+    const [a, b] = coppia();
+    const mio = `spesa-${a.js('idDispositivo()')}`, suo = `spesa-${b.js('idDispositivo()')}`;
+    const prima = a.stato.spesa[`${mio}.json`];
+    a.aggiungi('pane');
+    a.stato.spesa[`${mio}.sync-conflict-20261229-101500-ABCDEF1.json`] = a.stato.spesa[`${mio}.json`];
+    a.stato.spesa[`${mio}.json`] = prima;
+    a.stato.spesa[`${suo}.sync-conflict-20261229-101500-ABCDEF1.json`] = a.stato.spesa[`${suo}.json`];
+    a.js('assorbiSpesa()');
+    assert.deepEqual(a.da(), ['Latte', 'Pane']);
+    assert.deepEqual(Object.keys(a.stato.spesa).filter(n => n.includes('conflict')), [`${suo}.sync-conflict-20261229-101500-ABCDEF1.json`]);
+    assert.match(a.stato.spesa[`${mio}.json`], /Pane/);
+});
+
+// ---------- dictation ----------
+
+const comandi = (t, testo) => JSON.parse(t.js(`JSON.stringify(Voce.comandi(${JSON.stringify(testo)}))`)).map(c => `${c.tipo === 'togli' ? '-' : '+'}${c.nome}`);
+const detta = (t, testo) => { t.js(`globalThis.ultimo = Voce.esegui(${JSON.stringify(testo)})`); return JSON.parse(t.js('JSON.stringify(ultimo)')); };
+
+test('le frasi italiane diventano comandi', () => {
+    const t = telefono();
+    for (const [frase, atteso] of [
+        ['aggiungi latte e pane', ['+latte', '+pane']],
+        ['Aggiungi il latte alla spesa.', ['+latte']],
+        ['togli il latte', ['-latte']],
+        ['togli il latte dalla lista della spesa', ['-latte']],
+        ['metti in lista le uova, del pane e un po\' di prosciutto', ['+uova', '+pane', '+prosciutto']],
+        ['latte e pane', ['+latte', '+pane']],
+        ['aggiungi l’olio e togli il burro', ['+olio', '-burro']],
+        ['non serve più il caffè', ['-caffè']],
+        ['ci serve un chilo di pane per favore', ['+un chilo di pane']],
+        ['alla lista della spesa aggiungi i biscotti', ['+biscotti']],
+        ['rimuovi la pasta', ['-pasta']],
+        ['', []],
+    ]) assert.deepEqual(comandi(t, frase), atteso, frase);
+});
+
+test('detto e annullato: la lista torna com’era, anche sull’altro telefono', () => {
+    const [a, b] = coppia('uova');
+    const e = detta(a, 'aggiungi latte e pane e togli le uova');
+    assert.deepEqual(a.da(), ['Latte', 'Pane']);
+    assert.deepEqual([e.aggiunti.map(x => x.nome), e.tolti.map(x => x.nome)], [['Latte', 'Pane'], ['Uova']]);
+    assert.equal(a.js('Voce.annulla(ultimo)'), true);
+    sincronizza(a, b);
+    uguali(a, b);
+    assert.deepEqual(a.da(), ['Uova']);
+    assert.deepEqual(a.presi(), []);
+    assert.deepEqual(dubbi(a), []);
+});
+
+test('annullare un’aggiunta non toglie quella fatta intanto da un altro', () => {
+    const a = telefono(), b = telefono();
+    detta(a, 'aggiungi latte');
+    b.aggiungi('latte');
+    sincronizza(a, b);
+    a.js('Voce.annulla(ultimo)');
+    sincronizza(a, b);
+    assert.deepEqual(b.da(), ['Latte']);
+    assert.deepEqual(dubbi(b), []);
+});
+
+test('un nome ambiguo non toglie niente, uno preciso sì, uno assente lo dice', () => {
+    const a = telefono();
+    for (const n of ['latte intero', 'latte di soia', 'pane']) a.aggiungi(n);
+    const e = detta(a, 'togli il latte e togli il sale');
+    assert.deepEqual(a.da().length, 3);
+    assert.deepEqual(e.ambigui[0].tra.map(v => v.nome), ['Latte di soia', 'Latte intero']);
+    assert.deepEqual(e.nonTrovati, ['Sale']);
+    detta(a, 'togli il latte di soia');
+    assert.deepEqual(a.da(), ['Latte intero', 'Pane']);
+    detta(a, 'togli il latte');
     assert.deepEqual(a.da(), ['Pane']);
 });

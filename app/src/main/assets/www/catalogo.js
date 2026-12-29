@@ -18,6 +18,7 @@ const CATEGORIE = {
 };
 
 const ICONE = {
+    microfono: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M9 21h6"/>',
     cartone: '<path d="M7 8h10v12a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1zM7 8l2-4h6l2 4"/><path class="a" d="M7 13c3-2 7 2 10 0"/>',
     vasetto: '<path d="M6 8h12l-1.5 12h-9z"/><path class="a" d="M5 8h14M9 5h6"/>',
     formaggio: '<path d="M3 10l13-5 5 5v9H3zM3 10h18"/><circle class="a" cx="9" cy="14.5" r="1.5"/><circle class="a" cx="16" cy="15" r="1"/>',
