@@ -1,7 +1,6 @@
-**Spesa, e un nome nuovo: Ortix Bilancio**
+**La spesa a voce, e le scelte opposte**
 
-- Nuova sezione Spesa: scrivi o scegli dal catalogo, spunta quando hai preso.
-- Senza rete funziona uguale: ogni telefono scrive il suo file e le modifiche si riuniscono, senza doppioni.
-- La spesa sta in una cartella sua (Ortix/Spesa), mai insieme alle finanze: si condivide solo quella. Chi la riceve può vedere e modificare tutta la lista.
-- Chi aveva la spesa dentro la cartella di Bilancio la sposta con un tocco, dopo conferma.
-- L'app si chiama Ortix Bilancio e usa il verde Ortix. Dati, pacchetto e firma sono gli stessi.
+- Microfono nella scheda Spesa e nel widget «Spesa»: «aggiungi latte e pane», «togli il latte». Vedi che cosa è cambiato e puoi annullare.
+- Usa il riconoscimento vocale del telefono, se ce n'è uno; l'app non chiede il permesso del microfono.
+- Se un prodotto viene tolto o preso su un telefono mentre un altro lo richiede, resta in lista e l'app chiede «Serve» o «Toglilo».
+- Le copie in conflitto del proprio file rientrano da sole.
