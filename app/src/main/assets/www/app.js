@@ -3571,7 +3571,14 @@ document.addEventListener('input', e => {
     if (campo === 'cerca') { S.cerca = e.target.value; disegna(); return; }
     // Only the suggestions change while typing: redrawing the field would move the keyboard's cursor.
     if (campo === 'spesa') { S.spesaTesto = e.target.value; document.getElementById('suggerimenti').innerHTML = htmlSuggerimenti(); return; }
-    if (campo === 'io' && !S.foglio) { pref.io = e.target.value.trim(); disegna(); return; }
+    // Redrawing the welcome page would take the keyboard away at every letter: only the button changes.
+    if (campo === 'io' && !S.foglio) {
+        pref.io = e.target.value.trim();
+        const inizia = document.querySelector('[data-az=inizia]');
+        if (inizia) inizia.disabled = !pref.io;
+        document.querySelectorAll?.('.benvenuto .chip.attivo').forEach(c => c.classList.remove('attivo'));
+        return;
+    }
     if (!S.foglio) return;
     if (S.foglio.tipo === 'fiat' && campo === 'descrizione') {
         const b = S.foglio.bozza;
