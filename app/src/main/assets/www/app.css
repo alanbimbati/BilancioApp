@@ -522,3 +522,17 @@ a.voce-menu { color: inherit; text-decoration: none; }
 .voce-pagina { padding: 1rem; background: var(--superficie); }
 .voce-pagina h2 { font-size: 1.05rem; margin-bottom: 0.5rem; }
 .voce-pagina .nota { overflow-wrap: anywhere; }
+
+/* sharing state of the data folder */
+.condivisione { margin: 0 0 0.9rem; border: 1px solid var(--superficie-2); }
+.condivisione strong { display: block; margin-bottom: 0.25rem; white-space: normal; }
+.condivisione.ok { border-color: var(--entrata); }
+.condivisione.ok strong, .dispositivo.ok span { color: var(--entrata); }
+.condivisione.attesa strong, .dispositivo.attesa span { color: #fbbf24; }
+.condivisione.guasto { border-color: #fca5a5; }
+.condivisione.guasto strong { color: #fca5a5; }
+.condivisione .nota { margin-bottom: 0.5rem; }
+.dispositivo { display: flex; justify-content: space-between; gap: 0.75rem; padding: 0.35rem 0; font-size: 0.88rem; border-top: 1px solid var(--superficie-2); }
+.dispositivo span { color: var(--tenue); text-align: right; }
+.condivisione .bottone { margin-top: 0.6rem; }
+.pannello .conflitto { margin: 0 0 0.9rem; }

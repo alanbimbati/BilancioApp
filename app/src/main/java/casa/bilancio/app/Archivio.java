@@ -17,18 +17,16 @@ import org.json.JSONObject;
 
 import java.io.File;
 import java.io.FileOutputStream;
-import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import java.util.Locale;
 
 /**
- * What the page may do on disk: list, read and write files under the one data folder the user picked,
- * which is the folder Syncthing keeps in step with the PC and the Pi. Paths are relative to it and may not
- * climb out of it.
+ * What the page may do on disk: list, read and write files under the one data folder, which is Ortix/Bilancio
+ * unless another one was chosen, and is the folder Syncthing keeps in step with the PC and the Pi. Paths are
+ * relative to it and may not climb out of it.
  */
 public class Archivio {
 
@@ -43,9 +41,77 @@ public class Archivio {
         this.prefs = activity.getSharedPreferences("bilancio", Context.MODE_PRIVATE);
     }
 
+    private static String memoria() {
+        return Environment.getExternalStorageDirectory().getAbsolutePath();
+    }
+
+    /** Never empty: nobody is asked where the data is. */
     @JavascriptInterface
     public String cartella() {
+        return Cartelle.attuale(cartellaScelta(), memoria());
+    }
+
+    /** "" until a folder is chosen in the advanced settings, or was chosen in a version that asked for one. */
+    @JavascriptInterface
+    public String cartellaScelta() {
         return prefs.getString("cartella", "");
+    }
+
+    @JavascriptInterface
+    public String cartellaPredefinita() {
+        return Cartelle.predefinita(memoria());
+    }
+
+    /** Where the data was before it was copied to Ortix/Bilancio; the originals are still there. */
+    @JavascriptInterface
+    public String cartellaPrima() {
+        return prefs.getString("cartellaPrima", "");
+    }
+
+    /** The default folder is made as soon as it can be, so that Ortix has something to share. */
+    @JavascriptInterface
+    public void preparaCartella() {
+        if (cartellaScelta().isEmpty() && permesso()) new File(cartella()).mkdirs();
+    }
+
+    /** The folder Syncthing shares around the data, known by its .stfolder; "" if there is none. */
+    @JavascriptInterface
+    public String segnale() {
+        return Cartelle.segnale(cartella());
+    }
+
+    /** What copying the folder in use into Ortix/Bilancio would do; nothing is written. */
+    @JavascriptInterface
+    public String traslocoAnteprima() {
+        JSONObject o = new JSONObject();
+        try {
+            String da = cartellaScelta(), a = cartellaPredefinita();
+            o.put("origine", da).put("destinazione", a);
+            String no = Cartelle.nonSiTrasloca(da, memoria(), spesaCartellaScelta());
+            if (no.isEmpty()) {
+                Trasloco.Confronto c = Trasloco.confronta(new File(da), new File(a));
+                no = c.errore;
+                o.put("daCopiare", c.mancano.size()).put("uguali", c.uguali).put("byte", c.byteDaCopiare)
+                        .put("diversi", new JSONArray(c.diversi.subList(0, Math.min(5, c.diversi.size()))))
+                        .put("nDiversi", c.diversi.size()).put("condivisa", Cartelle.segnale(da));
+            }
+            o.put("errore", no);
+        } catch (JSONException ignored) {
+            // plain strings and numbers
+        }
+        return o.toString();
+    }
+
+    /** Copies, reads everything back, and only then changes folder. The originals are not touched. Returns "" or the error. */
+    @JavascriptInterface
+    public String traslocoEsegui() {
+        String da = cartellaScelta(), a = cartellaPredefinita();
+        String no = Cartelle.nonSiTrasloca(da, memoria(), spesaCartellaScelta());
+        if (!no.isEmpty()) return no;
+        no = Trasloco.copia(new File(da), new File(a));
+        if (!no.isEmpty()) return no;
+        prefs.edit().putString("cartellaPrima", da).remove("cartella").apply();
+        return "";
     }
 
     @JavascriptInterface
@@ -81,11 +147,13 @@ public class Archivio {
     public String impostaCartella(String percorso) {
         String spesa = spesaCartellaScelta();
         // Picking again the folder already in use changes nothing, and is where an old list may still sit.
-        boolean uguale = !cartella().isEmpty() && canonica(percorso).equals(canonica(cartella()));
-        if (!uguale && !spesa.isEmpty() && annidate(spesa, percorso)) {
+        boolean uguale = Cartelle.stessa(percorso, cartella());
+        if (!uguale && !spesa.isEmpty() && Cartelle.annidate(spesa, percorso)) {
             return "Questa cartella contiene la lista della spesa, o ci sta dentro: scegline un’altra.";
         }
-        prefs.edit().putString("cartella", percorso).apply();
+        // Choosing Ortix/Bilancio by hand is the same as never having chosen.
+        if (Cartelle.stessa(percorso, cartellaPredefinita())) prefs.edit().remove("cartella").apply();
+        else prefs.edit().putString("cartella", percorso).apply();
         return "";
     }
 
@@ -101,7 +169,6 @@ public class Archivio {
     public String spesaCartella() {
         String scelta = spesaCartellaScelta();
         if (!scelta.isEmpty()) return scelta;
-        if (cartella().isEmpty()) return "";
         String vecchia = cartella() + "/Spesa";
         String[] nomi = new File(vecchia).list();
         if (nomi != null) for (String n : nomi) if (nomeSpesa(n)) return vecchia;
@@ -111,8 +178,7 @@ public class Archivio {
     /** "" when no place on this phone is free of the finances: the person then picks one. */
     @JavascriptInterface
     public String spesaProposta() {
-        String memoria = Environment.getExternalStorageDirectory().getAbsolutePath();
-        for (String p : new String[]{memoria + "/Ortix/Spesa", memoria + "/Documents/Spesa Ortix"}) {
+        for (String p : new String[]{memoria() + "/Ortix/Spesa", memoria() + "/Documents/Spesa Ortix"}) {
             if (spesaNonVa(p).isEmpty()) return p;
         }
         return "";
@@ -123,7 +189,7 @@ public class Archivio {
     public String spesaNonVa(String percorso) {
         if (percorso.isEmpty()) return "Scegli una cartella per la spesa.";
         for (String finanze : conFinanze()) {
-            if (annidate(percorso, finanze)) return "È insieme alle finanze: chi riceve la cartella le potrebbe vedere.";
+            if (Cartelle.annidate(percorso, finanze)) return "È insieme alle finanze: chi riceve la cartella le potrebbe vedere.";
         }
         String[] nomi = new File(percorso).list();
         if (nomi != null) for (String n : nomi) {
@@ -134,15 +200,17 @@ public class Archivio {
         return "";
     }
 
-    /** The data folder, the folder Syncthing shares around it, and Ortix's folder for this app. */
+    /**
+     * The data folder, the folders Syncthing shares around it, Ortix's folder for this app, and the folder the
+     * data was copied from, where the originals still are.
+     */
     private List<String> conFinanze() {
         List<String> out = new ArrayList<>();
+        if (!cartellaPrima().isEmpty()) out.add(cartellaPrima());
         String dati = cartella();
-        if (!dati.isEmpty()) {
-            out.add(dati);
-            for (File f = new File(dati).getParentFile(); f != null; f = f.getParentFile()) {
-                if (new File(f, ".stfolder").exists()) out.add(f.getPath());
-            }
+        out.add(dati);
+        for (File f = new File(dati).getParentFile(); f != null; f = f.getParentFile()) {
+            if (new File(f, ".stfolder").exists()) out.add(f.getPath());
         }
         try {
             String ortix = new JSONObject(CentroOrtix.stato(activity)).optString("percorso");
@@ -151,22 +219,6 @@ public class Archivio {
             // stato() always answers with JSON
         }
         return out;
-    }
-
-    // Android's shared storage does not tell upper from lower case.
-    private static String canonica(String percorso) {
-        File f = new File(percorso);
-        try {
-            f = f.getCanonicalFile();
-        } catch (IOException ignored) {
-            f = f.getAbsoluteFile();
-        }
-        return f.getPath().toLowerCase(Locale.ROOT);
-    }
-
-    private static boolean annidate(String a, String b) {
-        String x = canonica(a) + "/", y = canonica(b) + "/";
-        return x.startsWith(y) || y.startsWith(x);
     }
 
     @JavascriptInterface
@@ -252,6 +304,22 @@ public class Archivio {
         return CentroOrtix.stato(activity);
     }
 
+    /** The devices Ortix shares this app's folder with: [{nome, collegato, aggiornato, visto}]. */
+    @JavascriptInterface
+    public String centroDispositivi() {
+        return CentroOrtix.dispositivi(activity);
+    }
+
+    /**
+     * Opens Ortix on this app's folder: "condividi" for the devices it is shared with, "cartella" to tell Ortix
+     * which folder the app uses. Ortix shows it and the person decides there. False when Ortix cannot be asked.
+     */
+    @JavascriptInterface
+    public boolean centroApri(String cosa) {
+        boolean cartella = "cartella".equals(cosa);
+        return CentroOrtix.apri(activity, cartella ? "richiedi_cartella" : "condividi", cartella ? cartella() : null);
+    }
+
     /** The picker answers with a tree URI; the files are then reached by path, which "all files" access allows. */
     static String percorsoDa(Uri albero) {
         String id = DocumentsContract.getTreeDocumentId(albero);
@@ -265,9 +333,8 @@ public class Archivio {
     }
 
     private File dentro(String relativo) {
-        String base = cartella();
-        if (base.isEmpty() || relativo.contains("..")) return null;
-        return new File(base, relativo);
+        if (relativo.contains("..")) return null;
+        return new File(cartella(), relativo);
     }
 
     @JavascriptInterface

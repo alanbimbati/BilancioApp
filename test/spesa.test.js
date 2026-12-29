@@ -19,7 +19,7 @@ function telefono({ dati = {}, spesa = {}, centro = null, ora = 0 } = {}) {
     const attuale = () => stato.scelta || (Object.keys(dir(VECCHIA)).length ? VECCHIA : PROPOSTA);
     const insieme = p => [ '/dati', centro?.percorso ].some(f => f && `${p}/`.startsWith(`${f}/`));
     const Archivio = {
-        cartella: () => '/dati', permesso: () => true, impostaCartella() {},
+        cartella: () => '/dati', cartellaScelta: () => '', permesso: () => true, impostaCartella() {},
         elenco(sub) {
             const pre = sub ? `${sub}/` : '', v = new Map();
             for (const k of Object.keys(dati)) {

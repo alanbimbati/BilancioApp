@@ -1,5 +1,8 @@
 package casa.bilancio.app;
 
+import android.app.Activity;
+import android.app.ActivityOptions;
+import android.app.PendingIntent;
 import android.content.Context;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
@@ -7,14 +10,17 @@ import android.content.pm.Signature;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Bundle;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.security.MessageDigest;
 
 /**
  * The part Bilancio needs of Ortix's sync centre (client/CentroOrtix.kt in the Ortix repo, API 1): where the folder
- * of this app is, because the shared shopping list must stay out of it. No key, device id or password crosses over:
+ * of this app is, because the shared shopping list must stay out of it, whether it is shared and with which devices,
+ * and how to open Ortix on it. Bilancio changes nothing by itself. No key, device id or password crosses over:
  * Ortix recognises Bilancio by package and certificate, and Bilancio recognises Ortix the same way.
  */
 final class CentroOrtix {
@@ -25,7 +31,7 @@ final class CentroOrtix {
 
     private CentroOrtix() { }
 
-    /** JSON {disponibile, codice, spiegazione, percorso}; disponibile is false without a genuine Ortix that knows us. */
+    /** JSON {disponibile, codice, spiegazione, percorso, ultimoArrivo}; disponibile is false without a genuine Ortix that knows us. */
     static String stato(Context c) {
         JSONObject o = new JSONObject();
         try {
@@ -38,11 +44,67 @@ final class CentroOrtix {
                     int i = r.getColumnIndex(campo);
                     if (i >= 0 && !r.isNull(i)) o.put(campo, r.getString(i));
                 }
+                int i = r.getColumnIndex("ultimo_arrivo");
+                if (i >= 0 && !r.isNull(i)) o.put("ultimoArrivo", r.getLong(i));
             }
         } catch (Exception ignored) {
             // Refused, stopped or being updated: the same as absent, and the list keeps working.
         }
         return o.toString();
+    }
+
+    /** JSON [{nome, collegato, aggiornato, visto}], empty without Ortix or without a shared folder. */
+    static String dispositivi(Context c) {
+        JSONArray out = new JSONArray();
+        if (!autentico(c)) return out.toString();
+        try (Cursor r = c.getContentResolver().query(Uri.withAppendedPath(BASE, "dispositivi"), null, null, null, null)) {
+            while (r != null && r.moveToNext()) {
+                out.put(new JSONObject().put("nome", testo(r, "nome")).put("collegato", numero(r, "collegato") == 1)
+                        .put("aggiornato", numero(r, "aggiornato") == 1).put("visto", numero(r, "visto")));
+            }
+        } catch (Exception ignored) {
+            // as in stato(): the same as absent
+        }
+        return out.toString();
+    }
+
+    private static String testo(Cursor r, String campo) {
+        int i = r.getColumnIndex(campo);
+        return i >= 0 && !r.isNull(i) ? r.getString(i) : "";
+    }
+
+    private static long numero(Cursor r, String campo) {
+        int i = r.getColumnIndex(campo);
+        return i >= 0 && !r.isNull(i) ? r.getLong(i) : 0;
+    }
+
+    /**
+     * Asks Ortix for one of its own screens about this app's folder and opens it; {@code percorso} is only a
+     * proposal Ortix shows before using. False when there is no Ortix to ask, or it is too old to know the screen.
+     */
+    static boolean apri(Activity activity, String metodo, String percorso) {
+        if (!autentico(activity)) return false;
+        try {
+            Bundle esito = activity.getContentResolver().call(BASE, metodo, percorso, null);
+            PendingIntent apri = esito == null ? null : esito.getParcelable("apri");
+            if (apri == null) return false;
+            activity.runOnUiThread(() -> {
+                try {
+                    Bundle opzioni = null;
+                    // Android 14 no longer lets a PendingIntent of another app open a screen unless the sender says so.
+                    if (Build.VERSION.SDK_INT >= 34) {
+                        opzioni = ActivityOptions.makeBasic().setPendingIntentBackgroundActivityStartMode(
+                                ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED).toBundle();
+                    }
+                    activity.startIntentSender(apri.getIntentSender(), null, 0, 0, 0, opzioni);
+                } catch (Exception ignored) {
+                    // Ortix went away between the answer and the tap
+                }
+            });
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     /** Another app could claim the same name where Ortix is not installed. */

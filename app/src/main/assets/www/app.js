@@ -2097,18 +2097,134 @@ function chiudiTour() {
 
 // ---------- where the data lives ----------
 
-// The app has no server, so whether the files survive a lost phone depends on how the folder is synced.
-function guidaSync() {
-    return `<div class="opzioni-sync">
-        <div class="opzione consigliata"><b>🔄 Syncthing</b><small>consigliato</small>
-            <p>Copia la cartella tra telefono, PC e Raspberry direttamente, senza passare da un cloud. Gratis e open source.</p></div>
-        <div class="opzione"><b>☁ Cloud</b>
-            <p>Nextcloud, Google Drive o Dropbox, con un’app che tiene sincronizzata una cartella del telefono (FolderSync, Autosync, Dropsync).</p></div>
-        <div class="opzione"><b>📱 Solo sul telefono</b>
-            <p>Funziona, ma se perdi o cambi il telefono perdi anche i dati.</p></div>
-    </div>
-    <p class="nota come-sync">Con Syncthing: installalo sul telefono e sul PC, condividi la cartella <code>Documenti/Casa/Bilancio/dati</code> e sceglila qui. Questa cartella contiene le tue finanze. La spesa sta in una cartella sua (da Spesa, toccando la scritta in alto): con gli altri dividi quella, non questa. Se due dispositivi cambiano lo stesso file, l’app unisce da sola le copie in conflitto e ti chiede solo i casi dubbi.</p>
-    ${approfondisci('syncthing', 'backup', 'cloud')}`;
+// Nobody is asked for a folder: it is Ortix/Bilancio unless one was chosen, in a version that asked or in the
+// advanced settings (docs/cartella-dati.md). The folder is the phone's own even while the demo is open.
+const posto = p => String(p || '').replace(/^\/storage\/emulated\/\d+\//, '').replace(/\/+$/, '') || '—';
+const senzaBarra = p => String(p || '').replace(/\/+$/, '').toLowerCase();
+const dentroA = (p, base) => !!p && !!base && `${senzaBarra(p)}/`.startsWith(`${senzaBarra(base)}/`);
+
+const STATI_ORTIX = {
+    aggiornata: ['✓ Sincronizzata', 'ok'],
+    in_corso: ['Sincronizzazione in corso', 'attesa'],
+    collegata: ['Condivisa', ''],
+    attesa: ['Condivisa · in attesa', 'attesa'],
+    spento: ['Sincronizzazione spenta', 'attesa'],
+    non_collegata: ['Non condivisa', ''],
+    ignorata: ['Esclusa dalla sincronizzazione', 'attesa'],
+    errore: ['C’è un problema', 'guasto'],
+};
+
+/**
+ * What to say about sharing. `centro` is Ortix's answer about the folder it keeps for this app, `segnale` the
+ * folder with Syncthing's .stfolder. "Sincronizzata" is written only when Ortix says another device has
+ * everything right now.
+ */
+function descriviCondivisione({ cartella, centro, dispositivi = [], segnale = '' }) {
+    if (!centro?.disponibile) {
+        return {
+            titolo: segnale ? 'Condivisa con Syncthing' : 'Solo su questo telefono', classe: '',
+            testo: segnale ? `Syncthing tiene uguale su altri dispositivi la cartella ${posto(segnale)}. Se è allineata, da qui non si vede.`
+                : 'Nessuno la copia altrove: se perdi il telefono, perdi anche i dati.',
+            come: 'Per condividerla e vedere qui lo stato, installa Ortix e accendi la sincronizzazione.',
+            dispositivi: [], azione: '', pulsante: '',
+        };
+    }
+    if (!centro.percorso) {
+        return {
+            titolo: 'Ortix non conosce ancora questa cartella', classe: 'attesa',
+            testo: 'Indicagliela: poi in Ortix scegli con quali dispositivi condividerla, e qui vedi se è allineata.',
+            come: '', dispositivi: [], azione: 'cartella', pulsante: 'Collega a Ortix',
+        };
+    }
+    if (!dentroA(cartella, centro.percorso)) {
+        return {
+            titolo: 'Ortix segue un’altra cartella', classe: 'attesa',
+            testo: `Per Bilancio Ortix tiene d’occhio ${posto(centro.percorso)}, ma i dati sono in ${posto(cartella)}: lo stato di questa cartella da qui non si vede.${segnale ? ` Syncthing condivide ${posto(segnale)}.` : ''}`,
+            come: '', dispositivi: [], azione: 'cartella', pulsante: 'Indica questa cartella a Ortix',
+        };
+    }
+    const [titolo, classe] = STATI_ORTIX[centro.codice] || ['Stato non noto', ''];
+    return {
+        titolo, classe, testo: centro.spiegazione || '', come: '',
+        dispositivi: dispositivi.map(d => ({
+            nome: d.nome || 'Dispositivo senza nome',
+            stato: d.aggiornato ? 'allineato adesso' : d.collegato ? 'collegato, non ancora allineato'
+                : `non collegato${d.visto ? ` · visto il ${new Date(d.visto).toLocaleDateString('it-IT', { day: 'numeric', month: 'short' })}` : ''}`,
+            classe: d.aggiornato ? 'ok' : d.collegato ? 'attesa' : '',
+        })),
+        azione: 'condividi', pulsante: centro.codice === 'non_collegata' ? 'Condividi con Ortix' : 'Apri la condivisione in Ortix',
+    };
+}
+
+function condivisioneAdesso() {
+    let dispositivi = [];
+    try { dispositivi = JSON.parse(ARCHIVIO.centroDispositivi?.() || '[]'); } catch { /* as if there were none */ }
+    return descriviCondivisione({ cartella: ARCHIVIO.cartella(), centro: statoCentro(), dispositivi, segnale: ARCHIVIO.segnale?.() || '' });
+}
+
+function foglioSync() {
+    const testa = '<h2>Sincronizzazione e backup<button class="icona" data-az="chiudi" aria-label="Chiudi">✕</button></h2>';
+    if (demo) return `${testa}<p class="nota">Nella demo i dati sono di esempio e restano in memoria: esci dalla demo per vedere la tua cartella.</p>`;
+    const c = condivisioneAdesso();
+    S.foglio.firma = JSON.stringify(c);
+    return `${testa}
+        <p class="nota">I conti sono file CSV nella cartella <b>${esc(posto(ARCHIVIO.cartella()))}</b> del telefono. Niente server: perché non si perdano, quella cartella va tenuta uguale su un altro dispositivo.</p>
+        <div class="scheda condivisione ${c.classe}">
+            <strong>${esc(c.titolo)}</strong>
+            ${c.testo ? `<p class="nota">${esc(c.testo)}</p>` : ''}
+            ${c.dispositivi.map(d => `<div class="dispositivo ${d.classe}"><b>${esc(d.nome)}</b><span>${esc(d.stato)}</span></div>`).join('')}
+            ${c.come ? `<p class="nota">${esc(c.come)}</p>` : ''}
+            ${c.azione ? `<button class="bottone" data-az="centro-apri" data-val="${c.azione}">${esc(c.pulsante)}</button>` : ''}
+        </div>
+        <p class="nota">Questa cartella contiene le tue finanze. La lista della spesa sta in una cartella sua (da Spesa, toccando la scritta in alto): con gli altri dividi quella, non questa. Se due dispositivi cambiano lo stesso file, l’app unisce da sola le copie in conflitto e ti chiede solo i casi dubbi.</p>
+        <p class="nota">Per usare un’altra cartella: Impostazioni, poi Avanzate.</p>
+        ${approfondisci('syncthing', 'backup', 'cloud')}`;
+}
+
+// Read only to say what would happen; nothing is written until the person says so.
+function anteprimaTrasloco() {
+    try { return JSON.parse(ARCHIVIO.traslocoAnteprima?.() || 'null'); } catch { return null; }
+}
+
+/**
+ * Whoever comes from a version that asked for a folder keeps using it, and is asked once whether to copy the
+ * data to Ortix/Bilancio. Closing the sheet is an answer too: it stays available in the advanced settings.
+ */
+function proponiOrtix() {
+    if (demo || S.foglio || !pronto() || leggiLocale('bilancio.propostaOrtix', false) || !leggiLocale('bilancio.tour', false)) return;
+    if (!ARCHIVIO.cartellaScelta?.()) return;
+    const a = anteprimaTrasloco();
+    if (!a || a.errore) return;
+    scriviLocale('bilancio.propostaOrtix', true);
+    apriFoglio({ tipo: 'trasloco', anteprima: a });
+}
+
+function foglioTrasloco(f) {
+    const a = f.anteprima || {}, centro = statoCentro();
+    const condivisa = a.condivisa || (centro?.disponibile && dentroA(a.origine, centro.percorso)
+        && !['non_collegata', 'non_assegnata'].includes(centro.codice) ? centro.percorso : '');
+    const n = k => (k === 1 ? 'un file' : `${k} file`);
+    const testa = `<h2>Passare a Ortix/Bilancio?<button class="icona" data-az="trasloco-no" aria-label="Chiudi">✕</button></h2>
+        <p class="nota">Da questa versione Ortix Bilancio tiene i dati nella cartella <b>Ortix/Bilancio</b>, come le altre app Ortix. I tuoi sono in <b>${esc(posto(a.origine))}</b> e restano lì finché non decidi tu: l’app continua a usarli come prima.</p>`;
+    if (a.errore) return `${testa}<p class="errore">${esc(a.errore)}</p><button class="bottone secondario" data-az="trasloco-no">Resto dove sono</button>`;
+    if (a.nDiversi) {
+        return `${testa}<p class="errore">In Ortix/Bilancio ${a.nDiversi === 1 ? 'c’è già un file' : `ci sono già ${a.nDiversi} file`} con lo stesso nome e un contenuto diverso (${esc(a.diversi.join(', '))}${a.nDiversi > a.diversi.length ? '…' : ''}). Non copio e non sovrascrivo niente.</p>
+            <button class="bottone" data-az="trasloco-no">Resto dove sono</button>`;
+    }
+    return `${testa}
+        <p class="nota"><b>Se passi:</b> ${a.daCopiare ? `copio ${n(a.daCopiare)} in Ortix/Bilancio${a.uguali ? ` (${a.uguali === 1 ? 'un altro c’è già, uguale' : `altri ${a.uguali} ci sono già, uguali`})` : ''}, li rileggo` : 'in Ortix/Bilancio ci sono già tutti i file, uguali: li rileggo'} e solo se sono identici cambio cartella. Gli originali restano dove sono: non cancello e non sposto niente.</p>
+        ${condivisa ? `<div class="conflitto">⚠ La cartella di adesso è condivisa con Syncthing (${esc(posto(condivisa))}), Ortix/Bilancio ancora no. Dopo il passaggio quello che gli altri scrivono nella vecchia cartella qui non arriva più, e quello che scrivi tu non arriva a loro, finché non condividi Ortix/Bilancio con gli stessi dispositivi. Se non sei sicuro resta dove sei: funziona tutto come prima.</div>` : ''}
+        ${f.errore ? `<p class="errore">${esc(f.errore)}</p>` : ''}
+        <button class="bottone${condivisa ? ' secondario' : ''}" data-az="trasloco-ok">Copia e passa a Ortix/Bilancio</button>
+        <button class="bottone${condivisa ? '' : ' secondario'}" data-az="trasloco-no">Resto dove sono</button>
+        <p class="nota">Si può fare anche più avanti: Impostazioni, poi Avanzate.</p>`;
+}
+
+// After the data folder has changed, what was remembered belongs to the other one.
+function cartellaCambiata() {
+    S.file = {};
+    scriviLocale('bilancio.visti', {});
+    caricaEUnisci();
 }
 
 // ---------- bills ----------
@@ -2227,37 +2343,29 @@ function vistaBollette() {
 
 function vistaBenvenuto() {
     const permesso = A.permesso();
-    const cartella = A.cartella();
-    const trovati = cartella && permesso ? tutti('fiat').length + tutti('bitcoin').length : 0;
+    const cartella = posto(A.cartella());
+    const trovati = permesso ? tutti('fiat').length + tutti('bitcoin').length : 0;
     const chi = persone();
     return `<div class="benvenuto">
         <h1>Ortix Bilancio</h1>
-        <p class="nota">Entrate, uscite e bitcoin, con la piramide dei fondi di Ortix. Niente account e niente server: quattro passi e si parte.</p>
+        <p class="nota">Entrate, uscite e bitcoin, con la piramide dei fondi di Ortix. Niente account e niente server: due passi e si parte.</p>
         <button class="bottone secondario" data-az="demo">🎓 Prova prima la demo</button>
         <p class="nota">Tre portafogli di esempio, per vedere come l’app suggerisce di gestire i bitcoin. Nessun dato tuo.</p>
         <div class="passo">
-            <h3><span class="numero">1</span> Dove tenere i dati</h3>
-            <p class="nota">I movimenti sono file CSV in una cartella del telefono, apribili anche con Excel. Perché non si perdano, quella cartella va sincronizzata con un altro dispositivo.</p>
-            ${guidaSync()}
-        </div>
-        <div class="passo">
-            <h3>${permesso ? '<span class="fatto">✓</span>' : '<span class="numero">2</span>'} Accesso ai file</h3>
-            ${permesso ? '<p class="nota">Concesso.</p>' : `<p class="nota">Serve per leggere e scrivere nella cartella. Nella schermata che si apre, attiva l'interruttore per Ortix Bilancio e torna indietro.</p>
+            <h3>${permesso ? '<span class="fatto">✓</span>' : '<span class="numero">1</span>'} Accesso ai file</h3>
+            <p class="nota">I conti sono file CSV nella cartella <b>${esc(cartella)}</b> del telefono, apribili anche con Excel. Non c’è niente da scegliere.</p>
+            ${permesso ? `<p class="nota">${S.vecchioFormato ? 'Qui i dati sono ancora nel formato vecchio (fiat/ e bitcoin/): aspetta che Syncthing porti quello nuovo.' : trovati ? `Trovati ${trovati} movimenti in ${S.portafogli.size} portafogli.` : 'Nessun movimento lì: si parte da zero.'}</p>`
+            : `<p class="nota">Per leggerla e scriverla serve l’accesso ai file. Nella schermata che si apre, attiva l’interruttore per Ortix Bilancio e torna indietro.</p>
             <button class="bottone" data-az="permesso">Consenti accesso ai file</button>`}
         </div>
         <div class="passo${permesso ? '' : ' spento'}">
-            <h3>${cartella && permesso ? '<span class="fatto">✓</span>' : '<span class="numero">3</span>'} Cartella dei dati</h3>
-            <p class="nota">Scegli la cartella <b>dati</b> (per esempio <b>Documenti/Casa/Bilancio/dati</b>). Se è nuova e vuota va bene: si parte da zero.</p>
-            ${cartella ? `<p class="nota"><code>${esc(cartella)}</code><br>${S.vecchioFormato ? 'Qui i dati sono ancora nel formato vecchio (fiat/ e bitcoin/): aspetta che Syncthing porti quello nuovo.' : trovati ? `${trovati} movimenti in ${S.portafogli.size} portafogli.` : 'Nessun movimento qui: si parte da zero.'}</p>` : ''}
-            <button class="bottone ${cartella ? 'secondario' : ''}" data-az="cartella" ${permesso ? '' : 'disabled'}>${cartella ? 'Cambia cartella' : 'Scegli cartella'}</button>
-        </div>
-        ${cartella && permesso ? `<div class="passo">
-            <h3><span class="numero">4</span> Chi sei?</h3>
+            <h3><span class="numero">2</span> Chi sei?</h3>
             <p class="nota">Diventa la persona proposta per i nuovi movimenti. In famiglia ognuno ha i suoi portafogli, nella stessa cartella.</p>
-            <div class="chips">${chi.map(p => `<button class="chip${pref.io === p ? ' attivo' : ''}" data-az="io" data-val="${esc(p)}">${esc(p)}</button>`).join('')}</div>
-            <div class="campo"><input placeholder="Oppure scrivi il nome" data-campo="io" value="${esc(chi.includes(pref.io) ? '' : pref.io)}"></div>
-            <button class="bottone" data-az="inizia" ${pref.io ? '' : 'disabled'}>Inizia</button>
-        </div>` : ''}
+            ${permesso ? `<div class="chips">${chi.map(p => `<button class="chip${pref.io === p ? ' attivo' : ''}" data-az="io" data-val="${esc(p)}">${esc(p)}</button>`).join('')}</div>
+            <div class="campo"><input placeholder="${chi.length ? 'Oppure scrivi il nome' : 'Scrivi il tuo nome'}" data-campo="io" value="${esc(chi.includes(pref.io) ? '' : pref.io)}"></div>
+            <button class="bottone" data-az="inizia" ${pref.io ? '' : 'disabled'}>Inizia</button>` : ''}
+        </div>
+        <p class="nota" style="margin-top:1rem">Perché i dati non si perdano conviene tenere la cartella uguale su un altro dispositivo: si fa con Ortix, anche dopo, dal menu alla voce Sincronizzazione e backup.</p>
     </div>`;
 }
 
@@ -2337,7 +2445,7 @@ function disegnaFoglio() {
     const f = S.foglio;
     const el = document.getElementById('foglio');
     if (!f) { el.innerHTML = ''; return; }
-    const fogli = { aggiungi: foglioAggiungi, piano: foglioPiano, setup: foglioSetup, infosetup: foglioInfoSetup, sync: foglioSync, piramide: foglioPiramide, conto: foglioConto, trasferisci: foglioTrasferisci, menu: foglioMenu, demo: foglioDemo, regole: foglioRegole, impostazioni: foglioImpostazioni, bitcoin: foglioBitcoin, fiat: foglioFiat, portafoglio: foglioPortafoglio, importa: foglioImporta, ricorrente: foglioRicorrente, conflitti: foglioConflitti, voce: foglioVoce, spesasync: foglioSpesaSync, spesasposta: foglioSpesaSposta };
+    const fogli = { aggiungi: foglioAggiungi, piano: foglioPiano, setup: foglioSetup, infosetup: foglioInfoSetup, sync: foglioSync, piramide: foglioPiramide, conto: foglioConto, trasferisci: foglioTrasferisci, menu: foglioMenu, demo: foglioDemo, regole: foglioRegole, impostazioni: foglioImpostazioni, bitcoin: foglioBitcoin, fiat: foglioFiat, portafoglio: foglioPortafoglio, importa: foglioImporta, ricorrente: foglioRicorrente, conflitti: foglioConflitti, voce: foglioVoce, trasloco: foglioTrasloco, spesasync: foglioSpesaSync, spesasposta: foglioSpesaSposta };
     const forma = f.tipo === 'menu' ? 'pannello cassetto' : f.tipo === 'regole' ? 'pannello pieno' : 'pannello';
     el.innerHTML = `<div class="velo" data-az="chiudi"></div><div class="${forma}">${f.tipo === 'menu' ? '' : '<div class="maniglia"></div>'}${fogli[f.tipo](f)}</div>`;
 }
@@ -2572,15 +2680,6 @@ function foglioInfoSetup(f) {
     `;
 }
 
-function foglioSync() {
-    return `
-        <h2>Sincronizzazione e backup<button class="icona" data-az="chiudi" aria-label="Chiudi">✕</button></h2>
-        <p class="nota">Ortix Bilancio non ha un server: i movimenti sono file CSV nella cartella <code>${esc(A.cartella() || '—')}</code>. Che non si perdano dipende da come la sincronizzi.</p>
-        ${guidaSync()}
-        <button class="bottone secondario" data-az="cartella">Cambia cartella</button>
-    `;
-}
-
 function foglioConto(f) {
     const p = trovaPortafoglio(f.persona, f.nome);
     if (!p) return '<p class="nota">Portafoglio non trovato.</p>';
@@ -2656,7 +2755,7 @@ function foglioMenu() {
         <button class="voce-menu" data-az="importa"><b>⇩</b><span>Importa movimenti<small>BBVA, Phoenix, BlueWallet…</small></span></button>
         ${demo ? '<button class="voce-menu" data-az="esci-demo"><b>🎓</b><span>Esci dalla demo<small>Torna ai tuoi dati</small></span></button>'
             : '<button class="voce-menu" data-az="demo"><b>🎓</b><span>Demo<small>Tre portafogli di esempio per imparare</small></span></button>'}
-        <button class="voce-menu" data-az="sync"><b>🔄</b><span>Sincronizzazione e backup<small>Syncthing o cloud: dove stanno i dati</small></span></button>
+        <button class="voce-menu" data-az="sync"><b>🔄</b><span>Sincronizzazione e backup<small>Dove sono i dati e con chi sono condivisi</small></span></button>
         ${S.conflitti.length || storiaConflitti().length ? `<button class="voce-menu" data-az="conflitti"><b>⑂</b><span>Conflitti di sincronizzazione<small>${S.conflitti.length ? `${S.conflitti.length} da controllare` : 'Risolti: cosa è stato unito'}</small></span></button>` : ''}
         <a class="voce-menu" href="${ORTIX}" target="_blank" rel="noopener"><b>📖</b><span>Articoli di Ortix<small>Piramide, wallet, Lightning, Syncthing</small></span></a>
         <button class="voce-menu" data-az="tutorial"><b>?</b><span>Tutorial<small>Il giro guidato dell’app</small></span></button>
@@ -2674,12 +2773,25 @@ function foglioImpostazioni() {
                 <button class="chip btc${pref.unita === 'SAT' ? ' attivo' : ''}" data-az="unita" data-val="SAT">⚡ sat</button>
             </div>
         </div>
-        <div class="campo"><label>Cartella dei dati</label><p class="nota"><code>${esc(A.cartella())}</code></p>
-            <button class="bottone secondario" data-az="cartella">Cambia cartella</button>
-        </div>
         <button class="bottone secondario" data-az="ricarica">Rileggi i file</button>
         <p class="nota" style="margin-top:1rem">${tutti('fiat').length} movimenti in euro e ${tutti('bitcoin').length} in bitcoin, in ${S.portafogli.size} portafogli.</p>
+        <button class="bottone secondario" data-az="avanzate">Avanzate ${S.foglio.avanzate ? '▴' : '▾'}</button>
+        ${S.foglio.avanzate ? avanzate() : ''}
     `;
+}
+
+// Changing folder is for the few who need it: nobody has to pass through here to use the app.
+function avanzate() {
+    if (demo) return '<p class="nota">Nella demo i dati sono di esempio: esci dalla demo per vedere la tua cartella.</p>';
+    const scelta = ARCHIVIO.cartellaScelta(), prima = ARCHIVIO.cartellaPrima();
+    return `<div class="campo" style="margin-top:1rem"><label>Cartella dei dati</label>
+            <p class="nota"><code>${esc(ARCHIVIO.cartella())}</code><br>${scelta ? 'Scelta a mano. Quella di tutte le app Ortix è Ortix/Bilancio.' : 'È quella predefinita: l’app la trova da sola.'}</p>
+            ${scelta && !anteprimaTrasloco()?.errore ? '<button class="bottone secondario" data-az="trasloco">Passa a Ortix/Bilancio</button>' : ''}
+            ${prima && !dentroA(ARCHIVIO.cartella(), prima) ? `<p class="nota">I file di prima sono rimasti in <code>${esc(prima)}</code>: lì l’app non scrive più.</p>
+            <button class="bottone secondario" data-az="cartella-prima">Torna a quella cartella</button>` : ''}
+            <button class="bottone secondario" data-az="cartella">Scegli un’altra cartella</button>
+            <p class="nota">Cambiando cartella i file non si spostano: l’app legge quelli che trova nella nuova.</p>
+        </div>`;
 }
 
 // ---------- category rules ----------
@@ -3409,6 +3521,21 @@ const azioni = {
     ricarica: () => { S.file = {}; caricaEUnisci(); aggiornaPrezzo(); if (S.foglio?.tipo === 'menu') chiudiFoglio(); else disegnaFoglio(); avvisa('File riletti'); },
     permesso: () => { A.chiediPermesso(); return false; },
     cartella: () => { A.scegliCartella(); return false; },
+    avanzate: () => { S.foglio.avanzate = !S.foglio.avanzate; disegnaFoglio(); return false; },
+    'cartella-prima': () => { window.cartellaScelta(ARCHIVIO.cartellaPrima()); return false; },
+    'centro-apri': v => {
+        if (!ARCHIVIO.centroApri(v)) avvisa('Non riesco ad aprire Ortix: aprilo dalla sua icona.');
+        return false;
+    },
+    trasloco: () => { apriFoglio({ tipo: 'trasloco', anteprima: anteprimaTrasloco() || { errore: 'Non riesco a leggere la cartella.' } }); return false; },
+    'trasloco-no': () => { chiudiFoglio(); return false; },
+    'trasloco-ok': () => {
+        const errore = ARCHIVIO.traslocoEsegui();
+        if (errore) { S.foglio.errore = errore; disegnaFoglio(); return false; }
+        cartellaCambiata();
+        chiudiFoglio();
+        avvisa('Fatto: i dati ora sono in Ortix/Bilancio. Gli originali sono rimasti dov’erano.');
+    },
     io: v => { pref.io = v; },
     inizia: () => {
         scriviLocale('bilancio.avviato', true);
@@ -3523,6 +3650,12 @@ if (typeof setInterval === 'function') setInterval(() => {
     if (firmaSpesa(leggiSpesa()) !== S.spesaFirma) guardaSpesa();
 }, 4000);
 
+// Ortix may finish aligning, or a device may come and go, while the sheet is open.
+if (typeof setInterval === 'function') setInterval(() => {
+    if (document.visibilityState !== 'visible' || S.foglio?.tipo !== 'sync' || demo) return;
+    if (JSON.stringify(condivisioneAdesso()) !== S.foglio.firma) disegnaFoglio();
+}, 4000);
+
 // Called by the activity.
 window.cartellaSpesaScelta = percorso => {
     if (!percorso) { avvisa('Questa cartella non si può usare: scegline una nella memoria del telefono.'); return; }
@@ -3542,12 +3675,14 @@ window.indietro = () => {
 };
 
 window.alRitorno = () => {
+    ARCHIVIO.preparaCartella?.();
     if (A.permesso() && A.cartella()) caricaEUnisci();
     if (pronto() && (!S.prezzo || Date.now() - S.prezzo.ts > 2 * 60 * 1000)) aggiornaPrezzo();
     // Back from the file picker the sheet is still the one the user is filling in.
     if (S.foglio?.tipo === 'importa') return;
     disegna();
-    if (['impostazioni', 'conflitti', 'spesasync'].includes(S.foglio?.tipo)) disegnaFoglio();
+    if (['impostazioni', 'conflitti', 'spesasync', 'sync'].includes(S.foglio?.tipo)) disegnaFoglio();
+    proponiOrtix();
 };
 
 window.cartellaScelta = percorso => {
@@ -3559,16 +3694,17 @@ window.cartellaScelta = percorso => {
     const haPortafogli = sub => elenco(sub).some(d => d.dir && (d.nome === 'fiat' || d.nome === 'bitcoin'
         || elenco(dentro(sub, d.nome)).some(c => c.dir && elenco(dentro(sub, `${d.nome}/${c.nome}`)).some(f => f.nome === 'portafoglio.json'))));
     if (!haPortafogli('') && elenco('').some(d => d.dir && d.nome === 'dati') && haPortafogli('dati')) A.impostaCartella(`${percorso}/dati`);
-    S.file = {};
-    // What was remembered belongs to the other folder.
-    scriviLocale('bilancio.visti', {});
-    caricaEUnisci();
+    // A folder chosen by hand in this version is a decision: the move to Ortix/Bilancio is not proposed over it.
+    scriviLocale('bilancio.propostaOrtix', true);
+    cartellaCambiata();
     disegna();
     if (S.foglio?.tipo === 'impostazioni') disegnaFoglio();
 };
 
+ARCHIVIO.preparaCartella?.();
 if (A.permesso() && A.cartella()) caricaEUnisci();
 disegna();
+proponiOrtix();
 if (pronto()) aggiornaPrezzo();
 // Whoever updates from a version without the tutorial sees it once too.
 if (pronto() && !leggiLocale('bilancio.tour', false)) setTimeout(avviaTour, 400);

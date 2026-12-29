@@ -1,6 +1,6 @@
-**La spesa a voce, e le scelte opposte**
+**I dati in Ortix/Bilancio, senza domande**
 
-- Microfono nella scheda Spesa e nel widget «Spesa»: «aggiungi latte e pane», «togli il latte». Vedi che cosa è cambiato e puoi annullare.
-- Usa il riconoscimento vocale del telefono, se ce n'è uno; l'app non chiede il permesso del microfono.
-- Se un prodotto viene tolto o preso su un telefono mentre un altro lo richiede, resta in lista e l'app chiede «Serve» o «Toglilo».
-- Le copie in conflitto del proprio file rientrano da sole.
+- L'app non chiede più dove sono i dati: usa da sola la cartella `Ortix/Bilancio` del telefono. Un'altra cartella si sceglie solo in Impostazioni → Avanzate.
+- Chi aggiorna con i dati altrove non perde niente: l'app continua a usarli e propone una volta di passare a `Ortix/Bilancio`, copiando e controllando i file. Gli originali restano dove sono.
+- «Sincronizzazione e backup» mostra se la cartella è condivisa, con quali dispositivi e se è allineata, e apre Ortix sulla condivisione. Senza Ortix riconosce una cartella di Syncthing e dice come attivare la condivisione.
+- Nessun permesso nuovo.

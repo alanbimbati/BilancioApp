@@ -7,8 +7,8 @@ release_notes: ./zapstore/novita.md
 name: Ortix Bilancio
 summary: Personal budget built around the Ortix funds pyramid, euro and bitcoin
 description: |
-  Ortix Bilancio keeps euro accounts and bitcoin wallets in plain CSV files in a folder you choose
-  (sync it with Syncthing, no cloud, no account).
+  Ortix Bilancio keeps euro accounts and bitcoin wallets in plain CSV files in the Ortix/Bilancio folder
+  of your phone (share it with Ortix or Syncthing: no cloud, no account).
   When two devices change the same file, Syncthing's conflict copies are merged on their own, with a backup;
   the app asks only about the doubtful entries.
 
