@@ -31,6 +31,7 @@ public class VoceActivity extends Activity {
     private WebView web;
     private boolean caricata;
     private String daDire;
+    private boolean senzaRiconoscitore;
 
     @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
     @Override
@@ -79,9 +80,11 @@ public class VoceActivity extends Activity {
                 // On the phone when the recogniser can; which one that is stays the phone owner's choice.
                 .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
                 .putExtra(RecognizerIntent.EXTRA_PROMPT, "Per esempio: aggiungi latte e pane");
+        senzaRiconoscitore = false;
         try {
             startActivityForResult(i, ASCOLTA);
         } catch (ActivityNotFoundException | SecurityException e) {
+            senzaRiconoscitore = true;
             di("window.senzaRiconoscitore()");
         }
     }
@@ -93,7 +96,8 @@ public class VoceActivity extends Activity {
 
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
-        if (requestCode != ASCOLTA) return;
+        // With nothing to listen with, Android still reports the start as cancelled.
+        if (requestCode != ASCOLTA || senzaRiconoscitore) return;
         ArrayList<String> detto = resultCode == RESULT_OK && data != null
                 ? data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS) : null;
         String testo = detto == null || detto.isEmpty() || detto.get(0) == null ? "" : detto.get(0);
