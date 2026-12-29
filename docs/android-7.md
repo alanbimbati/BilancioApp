@@ -60,5 +60,5 @@ cartella già piena riconosciuta, lista della spesa, menu, sincronizzazione, imp
 calendario e riepilogo. Su quel telefono ogni aggiornamento dell'app toglie il permesso ai file (lo fa la
 ROM): l'app lo richiede al primo avvio e i dati restano dove sono.
 
-Non provati lì: dettatura della spesa (manca un riconoscitore vocale), widget, scelta di un'altra
+Non provati lì: dettatura della spesa, widget, scelta di un'altra
 cartella, passaggio da una cartella vecchia, import da file, Ortix installato insieme.
