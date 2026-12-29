@@ -89,6 +89,9 @@
 .carta { height: 12rem; }
 .scelta, .prendi span, .voce-pagina .nota { word-wrap: break-word; word-break: break-word; }
 
-/* a height in % needs a parent whose height is written down, not one left to flex */
-.mese .coppia, .colonna .pila { flex: none; height: calc(100% - 1.2rem); }
+/* a height in % needs a parent whose height is written down in lengths, not one left to flex or to another % */
+.mese { height: 8.25rem; }
+.mese .coppia { flex: none; height: 7rem; }
+.colonna { height: 9rem; }
+.colonna .pila { flex: none; height: 7.8rem; }
 .chips > .nota { margin-right: 0.4rem !important; }
