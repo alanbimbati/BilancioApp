@@ -2783,7 +2783,8 @@ function foglioImpostazioni() {
 // Changing folder is for the few who need it: nobody has to pass through here to use the app.
 function avanzate() {
     if (demo) return '<p class="nota">Nella demo i dati sono di esempio: esci dalla demo per vedere la tua cartella.</p>';
-    const scelta = ARCHIVIO.cartellaScelta(), prima = ARCHIVIO.cartellaPrima();
+    const prima = ARCHIVIO.cartellaPrima();
+    const scelta = senzaBarra(ARCHIVIO.cartella()) !== senzaBarra(ARCHIVIO.cartellaPredefinita());
     return `<div class="campo" style="margin-top:1rem"><label>Cartella dei dati</label>
             <p class="nota"><code>${esc(ARCHIVIO.cartella())}</code><br>${scelta ? 'Scelta a mano. Quella di tutte le app Ortix è Ortix/Bilancio.' : 'È quella predefinita: l’app la trova da sola.'}</p>
             ${scelta && !anteprimaTrasloco()?.errore ? '<button class="bottone secondario" data-az="trasloco">Passa a Ortix/Bilancio</button>' : ''}
