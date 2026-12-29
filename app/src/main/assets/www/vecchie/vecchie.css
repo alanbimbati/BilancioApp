@@ -1,0 +1,90 @@
+/* The layout for WebViews as old as Chrome 55, loaded after app.css and only there (see avvio.js):
+   no grid, no gap between flex items, no env(), min(), inset, aspect-ratio, dvh. Follows app.css rule by rule. */
+
+:root { --alto: 0px; --basso: 0px; }
+
+/* something centred in its own box */
+.icona, .voce .pallino, .consiglio > b, .setup-icona, .info, .avviso-finanza > b, .nav .fab-centro,
+.campo.aggiungi-spesa button.detta { display: flex; align-items: center; justify-content: center; }
+.info-testo, .numero { display: inline-flex; align-items: center; justify-content: center; }
+
+/* equal columns */
+.riassunto, .griglia2, .affiancati, .obiettivi, .numeri-setup, .catalogo, .calendario { display: flex; flex-wrap: wrap; }
+.riassunto > *, .obiettivi > * { width: calc(33.333% - 0.34rem); margin-right: 0.5rem; min-width: 0; }
+.riassunto > :nth-child(3n), .obiettivi > :nth-child(3n) { margin-right: 0; }
+.griglia2 > * { width: calc(50% - 0.25rem); margin-right: 0.5rem; margin-bottom: 0.5rem; min-width: 0; }
+.griglia2 > :nth-child(2n) { margin-right: 0; }
+.griglia2 { margin-bottom: 0.25rem; }
+.affiancati > * { width: calc(50% - 0.3rem); margin-right: 0.6rem; min-width: 0; }
+.affiancati > :nth-child(2n) { margin-right: 0; }
+.numeri-setup > * { width: calc(33.333% - 0.27rem); margin-right: 0.4rem; min-width: 0; }
+.numeri-setup > :nth-child(3n) { margin-right: 0; }
+.catalogo > * { width: calc(50% - 0.2rem); margin-right: 0.4rem; margin-bottom: 0.4rem; }
+.catalogo > :nth-child(2n) { margin-right: 0; }
+.calendario > * { width: calc(14.285% - 3px); margin: 0 1.5px 3px; }
+.segmenti.pieni { display: flex; }
+.segmenti.pieni > * { flex: 1; min-width: 0; }
+.interruttore { display: flex; }
+.interruttore > * { flex: 1; }
+
+/* the bottom bar: two pairs and the round button between them */
+.nav { display: flex; align-items: flex-end; }
+.nav-coppia { flex: 1; }
+.nav .fab-centro { flex: none; align-self: flex-start; margin: -1.6rem 0.8rem 0; }
+.nav button b { margin-bottom: 0.1rem; }
+
+/* the pie and its list */
+.torta { display: flex; align-items: center; }
+.torta > svg { flex: none; width: 8.5rem; margin-right: 0.9rem; }
+.torta > .voci-torta { flex: 1; }
+.voci-torta > :not(:last-child) { margin-bottom: 0.55rem; }
+.voci-torta div, .voci-torta button { display: flex; flex-wrap: wrap; align-items: center; }
+.voci-torta i { flex: none; margin-right: 0.5rem; }
+.voci-torta span { flex: 1; min-width: 0; }
+.voci-torta small { flex-basis: 100%; padding-left: 1.1rem; }
+
+/* name and value, one pair per line */
+.livello dl { display: block; overflow: hidden; }
+.livello dt { float: left; clear: left; margin-right: 0.75rem; }
+.livello dd { margin-bottom: 0.25rem; }
+
+.tabella-confronto { display: flex; flex-wrap: wrap; align-items: center; }
+.tabella-confronto > * { width: 21%; margin-bottom: 0.35rem; }
+.tabella-confronto > :nth-child(4n+1) { width: 37%; }
+.tabella-confronto > span:nth-child(4n+1) > :not(:last-child) { margin-right: 0.35rem; }
+
+/* the space gap would leave between things in a row… */
+.testata > :not(:last-child), .chips > *, #suggerimenti .chip > :not(:last-child), .presi .chip > :not(:last-child) { margin-right: 0.4rem; }
+.conflitto.risolto > :not(:last-child), .passo h3 > :not(:last-child), .carta-piede > :not(:last-child),
+.regola > :not(:last-child), .aggiungi-spesa > :not(:last-child), .catalogo button > :not(:last-child),
+.dubbio-spesa div > :not(:last-child) { margin-right: 0.5rem; }
+.voce > :not(:last-child), .prendi > :not(:last-child), .striscia-demo > :not(:last-child), .dispositivo > :not(:last-child) { margin-right: 0.75rem; }
+.barre > :not(:last-child) { margin-right: 0.25rem; }
+.mese .coppia > :not(:last-child), .colonne > :not(:last-child) { margin-right: 2px; }
+.voce-menu > :not(:last-child) { margin-right: 0.9rem; }
+.piramide .allineamento > :not(:last-child), .con-unita > :not(:last-child) { margin-right: 0.3rem; }
+.consiglio > :not(:last-child), .setup-apri > :not(:last-child), .riga-conto > :not(:last-child) { margin-right: 0.7rem; }
+.setup-riga > :not(:last-child), .riga-setup > :not(:last-child), .avviso-finanza > :not(:last-child),
+.testa-gruppo > :not(:last-child) { margin-right: 0.6rem; }
+.tour-az > :not(:last-child) { margin-right: 14px; }
+/* …in rows that wrap… */
+.chips.a-capo > * { margin-bottom: 0.4rem; }
+.legenda > * { margin: 0 0.9rem 0.35rem 0; }
+.ortix > a { margin: 0 0.4rem 0.4rem 0; }
+.ortix small { margin-bottom: 0.4rem; }
+.cella .punti b, .cella .punti em { margin: 1px; }
+/* …and in columns */
+.carta-wallet > :not(:last-child) { margin-bottom: 0.1rem; }
+.cella > :not(:last-child) { margin-bottom: 0.15rem; }
+.opzioni-sync > :not(:last-child) { margin-bottom: 0.45rem; }
+.come-sync ol > :not(:last-child), .regole-setup > :not(:last-child) { margin-bottom: 0.35rem; }
+.mosse > :not(:last-child) { margin-bottom: 0.3rem; }
+
+/* what has another name here */
+.velo, #tour { top: 0; right: 0; bottom: 0; left: 0; }
+.pannello { max-height: 92vh; }
+.pannello.cassetto { width: 80vw; max-width: 20rem; max-height: none; }
+.pannello.pieno { max-height: none; }
+.tour-fumetto { max-width: 340px; }
+.carta { height: 12rem; }
+.scelta, .prendi span, .voce-pagina .nota { word-wrap: break-word; word-break: break-word; }

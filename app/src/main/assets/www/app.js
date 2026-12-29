@@ -2355,7 +2355,7 @@ function vistaBenvenuto() {
             <h3>${permesso ? '<span class="fatto">✓</span>' : '<span class="numero">1</span>'} Accesso ai file</h3>
             <p class="nota">I conti sono file CSV nella cartella <b>${esc(cartella)}</b> del telefono, apribili anche con Excel. Non c’è niente da scegliere.</p>
             ${permesso ? `<p class="nota">${S.vecchioFormato ? 'Qui i dati sono ancora nel formato vecchio (fiat/ e bitcoin/): aspetta che Syncthing porti quello nuovo.' : trovati ? `Trovati ${trovati} movimenti in ${S.portafogli.size} portafogli.` : 'Nessun movimento lì: si parte da zero.'}</p>`
-            : `<p class="nota">Per leggerla e scriverla serve l’accesso ai file. Nella schermata che si apre, attiva l’interruttore per Ortix Bilancio e torna indietro.</p>
+            : `<p class="nota">Per leggerla e scriverla serve l’accesso ai file. ${(ARCHIVIO.android?.() || 30) < 30 ? 'Nella finestra che compare, scegli di consentire.' : 'Nella schermata che si apre, attiva l’interruttore per Ortix Bilancio e torna indietro.'}</p>
             <button class="bottone" data-az="permesso">Consenti accesso ai file</button>`}
         </div>
         <div class="passo${permesso ? '' : ' spento'}">

@@ -1,8 +1,8 @@
 # Manutenzione di Ortix Bilancio
 
-- **Prove:** `node --test` (formati, unione, conflitti, comandi vocali, cartella dei dati) e
+- **Prove:** `node --test` (formati, unione, conflitti, comandi vocali, cartella dei dati; `PAGINE=vecchie node --test` per la copia tradotta) e
   `./gradlew testReleaseUnitTest` (regole dei percorsi e copia verificata); dati solo inventati.
-- **Build:** `./gradlew assembleRelease` con JDK 17 o più recente, SDK Android 35 (`minSdk` 26).
+- **Build:** `./gradlew assembleRelease` con JDK 17 o più recente, SDK Android 35 (`minSdk` 25, Android 7).
 - **Firma:** la chiave è descritta in `~/.android/bilancio-release.properties`, fuori dal repository.
 - **Dipendenze:** tre librerie AndroidX con versione fissa in `app/build.gradle`, più JUnit per le
   sole prove; nient'altro da seguire (`componenti.json` è vuoto). Non è un fork: non c'è un upstream.
@@ -11,6 +11,10 @@
 
 ## Punti fragili
 
+- Le pagine esistono in due copie: quella scritta a mano e `assets/www/vecchie/`, tradotta per le WebView
+  vecchie. Dopo ogni modifica alle pagine va rifatta (`android-7.md`); una prova fallisce se non corrisponde.
+  Uno stile nuovo con griglie o `gap` va ripetuto in `vecchie/vecchie.css`.
+- Niente `java.nio.file` e niente API oltre Android 7 senza controllo di versione (`lint` lo segnala).
 - L'accesso a tutti i file (`MANAGE_EXTERNAL_STORAGE`) serve per leggere `Ortix/Bilancio`, che è scritta
   anche da Syncthing. Dove stanno i dati e come si passa a quella cartella: `cartella-dati.md`.
 - Il passaggio a `Ortix/Bilancio` non cancella e non sovrascrive mai (`Trasloco.java`): la cartella di prima

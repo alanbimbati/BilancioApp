@@ -6,7 +6,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const WWW = path.join(__dirname, '../app/src/main/assets/www');
+// PAGINE=vecchie runs the same tests on the copy translated for old WebViews, with the functions they lack.
+const WWW = path.join(__dirname, '../app/src/main/assets/www', process.env.PAGINE || '');
 const sorgente = n => new vm.Script(fs.readFileSync(path.join(WWW, n), 'utf8'), { filename: n });
 const SCRIPT = ['conflitti.js', 'catalogo.js', 'spesa.js', 'app.js'].map(sorgente);
 

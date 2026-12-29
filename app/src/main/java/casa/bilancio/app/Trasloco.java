@@ -6,7 +6,6 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -51,7 +50,7 @@ final class Trasloco {
         }
         Arrays.sort(figli);
         for (File f : figli) {
-            if (saltato(f.getName()) || Files.isSymbolicLink(f.toPath())) continue;
+            if (saltato(f.getName()) || collegamento(f)) continue;
             String nome = dentro + f.getName();
             File arrivo = new File(a, f.getName());
             if (f.isDirectory()) {
@@ -109,13 +108,34 @@ final class Trasloco {
             }
             if (!uguale) return "Non riesco a copiare " + da.getName() + ": sta cambiando.";
             if (a.exists()) return a.getName() + " è comparso mentre copiavo: non l’ho toccato.";
-            Files.move(tmp.toPath(), a.toPath());
-            return "";
+            // java.io only: java.nio.file came with Android 8.
+            return tmp.renameTo(a) ? "" : "Non riesco a dare il nome a " + a.getName() + ".";
         } catch (IOException e) {
             return "Non riesco a copiare " + da.getName() + ": " + (e.getMessage() == null ? e.toString() : e.getMessage());
         } finally {
             // Only ever the unfinished copy made a moment ago.
             if (tmp.exists()) tmp.delete();
+        }
+    }
+
+    /** A symbolic link: its real place is not the one its name says. Followed nowhere, copied never. */
+    static boolean collegamento(File f) {
+        try {
+            File dir = f.getAbsoluteFile().getParentFile();
+            File qui = dir == null ? f.getAbsoluteFile() : new File(dir.getCanonicalFile(), f.getName());
+            return !qui.getCanonicalFile().equals(qui);
+        } catch (IOException e) {
+            return true;
+        }
+    }
+
+    /** The whole file, with java.io: the app also runs on Android 7. */
+    static byte[] tutto(File f) throws IOException {
+        try (InputStream in = new FileInputStream(f)) {
+            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream((int) Math.max(32, f.length()));
+            byte[] b = new byte[64 * 1024];
+            for (int n; (n = in.read(b)) > 0; ) out.write(b, 0, n);
+            return out.toByteArray();
         }
     }
 

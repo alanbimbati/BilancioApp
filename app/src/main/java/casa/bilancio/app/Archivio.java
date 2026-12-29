@@ -18,7 +18,6 @@ import org.json.JSONObject;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -112,6 +111,12 @@ public class Archivio {
         if (!no.isEmpty()) return no;
         prefs.edit().putString("cartellaPrima", da).remove("cartella").apply();
         return "";
+    }
+
+    /** The Android version: before 11 the file permission is a dialog, from 11 a switch in the settings. */
+    @JavascriptInterface
+    public int android() {
+        return Build.VERSION.SDK_INT;
     }
 
     @JavascriptInterface
@@ -364,7 +369,7 @@ public class Archivio {
     private static String leggiFile(File f) {
         if (!f.isFile()) return null;
         try {
-            return new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8);
+            return new String(Trasloco.tutto(f), StandardCharsets.UTF_8);
         } catch (Exception e) {
             return null;
         }
@@ -389,14 +394,14 @@ public class Archivio {
         try {
             File dir = dest.getParentFile();
             if (dir != null && !dir.isDirectory() && !dir.mkdirs()) return "Non riesco a creare " + dir;
-            byte[] dati = Files.readAllBytes(f.toPath());
+            byte[] dati = Trasloco.tutto(f);
             File tmp = new File(dir, "." + dest.getName() + ".tmp");
             try (FileOutputStream out = new FileOutputStream(tmp)) {
                 out.write(dati);
                 out.getFD().sync();
             }
             if (!tmp.renameTo(dest)) return "Non riesco a copiare " + da;
-            return Arrays.equals(dati, Files.readAllBytes(dest.toPath())) ? "" : "La copia di " + da + " non è uguale";
+            return Arrays.equals(dati, Trasloco.tutto(dest)) ? "" : "La copia di " + da + " non è uguale";
         } catch (Exception e) {
             return e.getMessage() == null ? e.toString() : e.getMessage();
         }
@@ -412,9 +417,8 @@ public class Archivio {
         if (f == null || b == null || !f.isFile()) return "Non trovo " + relativo;
         if (!f.getName().contains(".sync-conflict-") || !backup.startsWith(".cestino/")) return relativo + " non è una copia in conflitto";
         try {
-            if (!b.isFile() || !Arrays.equals(Files.readAllBytes(f.toPath()), Files.readAllBytes(b.toPath()))) return "Manca il backup di " + relativo;
-            Files.delete(f.toPath());
-            return "";
+            if (!b.isFile() || !Arrays.equals(Trasloco.tutto(f), Trasloco.tutto(b))) return "Manca il backup di " + relativo;
+            return f.delete() ? "" : "Non riesco a eliminare " + relativo;
         } catch (Exception e) {
             return e.getMessage() == null ? e.toString() : e.getMessage();
         }

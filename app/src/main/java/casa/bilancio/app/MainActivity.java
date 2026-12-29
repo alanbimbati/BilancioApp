@@ -184,7 +184,9 @@ public class MainActivity extends AppCompatActivity {
         if ((requestCode != Archivio.SCEGLI_CARTELLA && !spesa) || resultCode != RESULT_OK || data == null) return;
         Uri albero = data.getData();
         String percorso = albero == null ? null : Archivio.percorsoDa(albero);
-        web.evaluateJavascript((spesa ? "window.cartellaSpesaScelta" : "window.cartellaScelta") + "?.(" + JSONObject.quote(percorso == null ? "" : percorso) + ")", null);
+        // Written without "?.": the WebView of Android 7 does not know it.
+        String fn = spesa ? "window.cartellaSpesaScelta" : "window.cartellaScelta";
+        web.evaluateJavascript(fn + " && " + fn + "(" + JSONObject.quote(percorso == null ? "" : percorso) + ")", null);
     }
 
     @Override
