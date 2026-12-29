@@ -49,4 +49,16 @@ Chrome 55 non conosce, con gli intervalli latini equivalenti per l'italiano.
 - Tastiera: per gli importi compare la tastiera completa invece di quella numerica (`inputmode`).
 - Dettatura della spesa: solo le lettere latine sono riconosciute come parole.
 - Spaziature leggermente diverse dove la pagina moderna usa griglie.
+- Il segno ₿ non esiste nei caratteri di Android 7: la copia tradotta mostra ฿.
 - Blocco con impronta: come su tutti gli Android prima dell'11, l'app si apre senza chiedere lo sblocco.
+
+## Provato sul telefono (Hisense A2 Pro, Android 7.1.2, WebView 55)
+
+Con dati finti, nell'utente di prova: primo avvio, permesso dal dialogo del telefono, cartella
+`Ortix/Bilancio` creata da sola, un conto e un movimento scritti su disco e ritrovati dopo il riavvio,
+cartella già piena riconosciuta, lista della spesa, menu, sincronizzazione, impostazioni avanzate, demo,
+calendario e riepilogo. Su quel telefono ogni aggiornamento dell'app toglie il permesso ai file (lo fa la
+ROM): l'app lo richiede al primo avvio e i dati restano dove sono.
+
+Non provati lì: dettatura della spesa (manca un riconoscitore vocale), widget, scelta di un'altra
+cartella, passaggio da una cartella vecchia, import da file, Ortix installato insieme.
