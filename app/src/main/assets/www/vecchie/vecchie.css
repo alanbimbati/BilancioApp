@@ -29,7 +29,7 @@
 
 /* the bottom bar: two pairs and the round button between them */
 .nav { display: flex; align-items: flex-end; }
-.nav-coppia { flex: 1; }
+.nav > button:first-child, .nav-coppia { flex: 1 1 0; min-width: 0; }
 .nav .fab-centro { flex: none; align-self: flex-start; margin: -1.6rem 0.8rem 0; }
 .nav button b { margin-bottom: 0.1rem; }
 
@@ -55,7 +55,7 @@
 
 /* the space gap would leave between things in a row… */
 .testata > :not(:last-child), .chips > *, #suggerimenti .chip > :not(:last-child), .presi .chip > :not(:last-child) { margin-right: 0.4rem; }
-.conflitto.risolto > :not(:last-child), .passo h3 > :not(:last-child), .carta-piede > :not(:last-child),
+.conflitto.risolto > :not(:last-child), .passo h3 > span, .carta-piede > :not(:last-child),
 .regola > :not(:last-child), .aggiungi-spesa > :not(:last-child), .catalogo button > :not(:last-child),
 .dubbio-spesa div > :not(:last-child) { margin-right: 0.5rem; }
 .voce > :not(:last-child), .prendi > :not(:last-child), .striscia-demo > :not(:last-child), .dispositivo > :not(:last-child) { margin-right: 0.75rem; }
@@ -88,3 +88,7 @@
 .tour-fumetto { max-width: 340px; }
 .carta { height: 12rem; }
 .scelta, .prendi span, .voce-pagina .nota { word-wrap: break-word; word-break: break-word; }
+
+/* a height in % needs a parent whose height is written down, not one left to flex */
+.mese .coppia, .colonna .pila { flex: none; height: calc(100% - 1.2rem); }
+.chips > .nota { margin-right: 0.4rem !important; }

@@ -20,7 +20,9 @@ if (!esbuild) {
 // are enough for Italian words. Both are used inside [...] or stand alone, as checked below.
 const classi = testo => testo
     .replaceAll('[\\p{L}]', '[A-Za-z\\u00C0-\\u024F]')
-    .replaceAll('/\\p{M}/gu', '/[\\u0300-\\u036f]/g');
+    .replaceAll('/\\p{M}/gu', '/[\\u0300-\\u036f]/g')
+    // Android 7 has no glyph for the bitcoin sign (2017): the baht sign, long used in its place, is in every font.
+    .replaceAll('₿', '฿');
 
 for (const nome of PAGINE) {
     const sorgente = fs.readFileSync(path.join(WWW, nome), 'utf8');

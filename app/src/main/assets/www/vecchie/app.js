@@ -1015,7 +1015,7 @@ function chipsPersone(btcStile = false) {
   return `<div class="chips persone">${["", ...lista2].map((p) => `<button class="chip${c}${S.persona === p ? " attivo" : ""}" data-az="vista" data-val="${esc(p)}">${p ? esc(p) : "Tutti"}</button>`).join("")}</div>`;
 }
 function scelteVista() {
-  return `<div class="segmenti pieni vista-tipo">${[["home", "Tutto"], ["bitcoin", "₿ Bitcoin"], ["fiat", "€ FIAT"]].map(([k, n]) => `<button class="${S.tab === k ? "attivo" : ""}" data-az="tab" data-val="${k}">${n}</button>`).join("")}</div>`;
+  return `<div class="segmenti pieni vista-tipo">${[["home", "Tutto"], ["bitcoin", "฿ Bitcoin"], ["fiat", "€ FIAT"]].map(([k, n]) => `<button class="${S.tab === k ? "attivo" : ""}" data-az="tab" data-val="${k}">${n}</button>`).join("")}</div>`;
 }
 function filtroContoAttivo(tipo) {
   if (!S.conto || !portafogliDi(tipo).some((p2) => p2.nome === S.conto))
@@ -1405,7 +1405,7 @@ function vistaBitcoin() {
     return `<div class="riga-cat"><div class="nome"><span>${esc(nome)}</span><span>${btc(b)}</span></div></div>`;
   }).join("");
   const lista2 = tx.slice(0, 300).map((m) => `<button class="voce" data-az="apri" data-id="${esc(m.id)}" data-tipo="bitcoin">
-        <span class="pallino" style="color:var(--btc)">₿</span>
+        <span class="pallino" style="color:var(--btc)">฿</span>
         <span class="testo"><span class="titolo">${btc(m.bitcoin)}</span>
         <span class="sotto">${(/* @__PURE__ */ new Date(`${m.data}T12:00:00`)).toLocaleDateString("it-IT")} · ${esc(m.persona)}${portafogliDi("bitcoin").length > 1 ? ` · ${esc(m.conto)}` : ""}${m.prezzo ? ` · € ${Math.round(m.prezzo).toLocaleString("it-IT")}/BTC` : ""}</span></span>
         <span class="cifra">${euro(m.euro)}</span>
@@ -1441,7 +1441,7 @@ function vistaBitcoin() {
             <button class="link-confronto" data-az="info-setup" data-val="${st.cfg.setup}" data-tour="confronto">Oggi → dove tendere ›</button>
         </div>
         ${tendinaConsigli(st)}
-        ${portOn.length || !portLN.length ? carta("onchain", "₿ Onchain", onchain, portOn) : ""}
+        ${portOn.length || !portLN.length ? carta("onchain", "฿ Onchain", onchain, portOn) : ""}
         ${portLN.length ? carta("ln", "⚡ Lightning", ln, portLN) : ""}
         <div class="griglia2">
             <div class="scheda"><small>Investiti</small><strong>${euro(netti)}</strong></div>
@@ -1869,7 +1869,7 @@ function consigliPiramide(st) {
   else if (c > 0 && f < c * 0.9)
     out.push({ icona: "€", testo: `Gli euro sono <b>${euroTondo(f)}</b> su un cuscinetto di ${euroTondo(c)}: mancano ${euroTondo(c - f)}.`, az: "strato", val: "fiat" });
   else if (s.fiat.troppo) {
-    out.push(cfg.setup === "negativo" ? { icona: "🧊", testo: `<b>${euroTondo(f - c)}</b> oltre il cuscinetto di ${euroTondo(c)}: in questo profilo è da qui, e solo da qui, che continua l’accumulo.`, az: "info-setup", val: "negativo" } : { icona: "₿", testo: `<b>${euroTondo(f - c)}</b> in euro oltre ${cfg.fiatMax ? "il massimo" : "il cuscinetto"} di ${euroTondo(c)}: candidati a diventare bitcoin nel ❄ cold wallet.`, az: "strato", val: "fiat" });
+    out.push(cfg.setup === "negativo" ? { icona: "🧊", testo: `<b>${euroTondo(f - c)}</b> oltre il cuscinetto di ${euroTondo(c)}: in questo profilo è da qui, e solo da qui, che continua l’accumulo.`, az: "info-setup", val: "negativo" } : { icona: "฿", testo: `<b>${euroTondo(f - c)}</b> in euro oltre ${cfg.fiatMax ? "il massimo" : "il cuscinetto"} di ${euroTondo(c)}: candidati a diventare bitcoin nel ❄ cold wallet.`, az: "strato", val: "fiat" });
   }
   if (cfg.setup === "inizio" && st.risparmio > 0)
     out.push({ icona: "🌱", testo: `Risparmi in media <b>${euroTondo(st.risparmio)}</b> al mese: la cifra del PAC verso il ❄ cold wallet si sceglie dentro questa, ogni mese uguale.`, az: "info-setup", val: "inizio" });
@@ -1926,7 +1926,7 @@ function elencoConti(st, solo = "") {
     const fiat = suoi.filter((w) => w.p.tipo === "fiat").sort((a, b) => b.saldo - a.saldo);
     const bit = suoi.filter((w) => w.p.tipo === "bitcoin").sort((a, b) => ORDINE_BTC.indexOf(b.p.strato) - ORDINE_BTC.indexOf(a.p.strato) || b.saldo - a.saldo);
     const totF = fiat.reduce((t, w) => t + w.saldo, 0), totB = bit.reduce((t, w) => t + w.saldo, 0);
-    return (fiat.length ? gruppo(`${persona}/fiat`, "€", "FIAT", fiat, euro(totF), "") : "") + (bit.length ? gruppo(`${persona}/bitcoin`, "₿", "Bitcoin", bit, btc(totB), st.prezzo ? `≈ ${euroTondo(Math.max(0, totB) * st.prezzo)}` : "") : "");
+    return (fiat.length ? gruppo(`${persona}/fiat`, "€", "FIAT", fiat, euro(totF), "") : "") + (bit.length ? gruppo(`${persona}/bitcoin`, "฿", "Bitcoin", bit, btc(totB), st.prezzo ? `≈ ${euroTondo(Math.max(0, totB) * st.prezzo)}` : "") : "");
   };
   const perPersona = chi.length > 1;
   const corpo = chi.map((persona) => {
@@ -2737,7 +2737,7 @@ function foglioPortafoglio(f) {
         <h2>Nuovo portafoglio<button class="icona" data-az="chiudi" aria-label="Chiudi">✕</button></h2>
         <div class="interruttore">
             <button type="button" class="e${v.valuta === "EUR" ? " attivo" : ""}" data-az="valuta" data-val="EUR">€ Euro</button>
-            <button type="button" class="u${v.valuta === "BTC" ? " attivo" : ""}" data-az="valuta" data-val="BTC">₿ Bitcoin</button>
+            <button type="button" class="u${v.valuta === "BTC" ? " attivo" : ""}" data-az="valuta" data-val="BTC">฿ Bitcoin</button>
         </div>
         ${v.valuta === "BTC" ? `<div class="campo"><label>Livello della piramide</label><div class="chips">
             ${ORDINE_BTC.slice().reverse().map((k) => `<button type="button" class="chip btc${v.strato === k ? " attivo" : ""}" data-az="strato-nuovo" data-val="${k}">${STRATI[k].icona} ${STRATI[k].nome}</button>`).join("")}
@@ -2775,7 +2775,7 @@ function foglioAggiungi() {
   return `
         <h2>Aggiungi<button class="icona" data-az="chiudi" aria-label="Chiudi">✕</button></h2>
         <button class="voce-menu" data-az="nuovo-tipo" data-val="fiat"><b>€</b><span>Entrata o uscita<small>Spesa, stipendio, bolletta…</small></span></button>
-        <button class="voce-menu" data-az="nuovo-tipo" data-val="bitcoin"><b class="arancio">₿</b><span>Bitcoin<small>Acquisto, vendita, sats ricevuti o spesi</small></span></button>
+        <button class="voce-menu" data-az="nuovo-tipo" data-val="bitcoin"><b class="arancio">฿</b><span>Bitcoin<small>Acquisto, vendita, sats ricevuti o spesi</small></span></button>
         <button class="voce-menu" data-az="trasferisci"><b>⇄</b><span>Trasferimento<small>Tra due conti in euro, o tra due wallet: on-chain ⇄ Lightning</small></span></button>
         <button class="voce-menu" data-az="nuovo-portafoglio"><b>▣</b><span>Portafoglio<small>Un conto in euro o un wallet</small></span></button>
     `;
@@ -2890,7 +2890,7 @@ function foglioTrasferisci(f) {
         <h2>Trasferimento<button class="icona" data-az="chiudi" aria-label="Chiudi">✕</button></h2>
         <div class="interruttore">
             <button type="button" class="e${btcSi ? "" : " attivo"}" data-az="tipo-trasf" data-val="fiat">€ Euro</button>
-            <button type="button" class="u${btcSi ? " attivo" : ""}" data-az="tipo-trasf" data-val="bitcoin">₿ Bitcoin</button>
+            <button type="button" class="u${btcSi ? " attivo" : ""}" data-az="tipo-trasf" data-val="bitcoin">฿ Bitcoin</button>
         </div>
         ${lista2.length < 2 ? `<p class="nota">Servono almeno due portafogli in ${btcSi ? "bitcoin" : "euro"}.</p>
             <button class="bottone secondario" data-az="nuovo-portafoglio" data-val="${btcSi ? "cold" : "fiat"}">+ Portafoglio</button>` : `
@@ -2928,7 +2928,7 @@ function foglioImpostazioni() {
         <div class="campo"><label>Chi sei</label>${chips("io", persone(), pref.io)}</div>
         <div class="campo"><label>Unità bitcoin</label>
             <div class="chips">
-                <button class="chip btc${pref.unita === "BTC" ? " attivo" : ""}" data-az="unita" data-val="BTC">₿ BTC</button>
+                <button class="chip btc${pref.unita === "BTC" ? " attivo" : ""}" data-az="unita" data-val="BTC">฿ BTC</button>
                 <button class="chip btc${pref.unita === "SAT" ? " attivo" : ""}" data-az="unita" data-val="SAT">⚡ sat</button>
             </div>
         </div>

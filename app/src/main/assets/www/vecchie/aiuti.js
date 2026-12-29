@@ -70,6 +70,16 @@
         };
     }
 
+    // scrollIntoView({ block: 'center' }) is read here as "to the top", which hides what the tutorial points at.
+    if (window.Element && !('scrollBehavior' in document.documentElement.style)) {
+        var porta = Element.prototype.scrollIntoView;
+        Element.prototype.scrollIntoView = function (come) {
+            if (!come || typeof come !== 'object' || come.block !== 'center') return porta.apply(this, arguments);
+            var r = this.getBoundingClientRect();
+            window.scrollBy(0, r.top + r.height / 2 - window.innerHeight / 2);
+        };
+    }
+
     if (window.Blob) {
         agg(Blob.prototype, 'arrayBuffer', function () {
             var blob = this;
